@@ -97,7 +97,7 @@ function turn(a: Move, advice: Advice | null = null) {
 }
 function selectMemoryMove() {
   const { a, reason } = memoryAdvice();
-  propose(a, ["Human table choice · " + label(game.s, a, false), reason]);
+  propose(a, ["Human suggestion", reason]);
 }
 let worker: Worker | null = null;
 let activeRows: RatingRow[] | null = null;
@@ -185,7 +185,7 @@ function coach(a: Move): Advice {
     if (row?.focusRestriction?.startsWith("A teammate holds")) {
       return [
         "Five needs protection",
-        "A reachable five is still unmarked. A save clue identifies it; a truthful immediate play signal can also keep its holder from discarding this turn.",
+        "A teammate may discard an unmarked five. A save clue can protect it.",
       ];
     }
     if (
@@ -193,14 +193,14 @@ function coach(a: Move): Advice {
     ) {
       return [
         "Avoidable five risk",
-        "A different slot has a lower chance of losing a reachable five without increasing expected copy loss.",
+        "Another discard puts the five at less risk.",
       ];
     }
   }
   if (game.useSignal && type === "play" && x === game.lastSignal) {
     return [
       "Play requested",
-      "Your teammate marked a play under the table agreement. You can act on that signal before knowing the full identity.",
+      "Your teammate signalled this card to play now.",
     ];
   }
   if (game.useSignal && game.rules.risk && type === "play" && game.s.f >= 2) {
@@ -208,7 +208,7 @@ function coach(a: Move): Advice {
     if (odds >= .8 && odds < 1 - 1e-10) {
       return [
         "Calculated play",
-        "This play meets the table’s risk threshold. A missed play still costs one fuse.",
+        "The chance of scoring meets the table’s 80% threshold. A miss costs one fuse.",
       ];
     }
   }
@@ -218,7 +218,7 @@ function coach(a: Move): Advice {
   ) {
     return [
       "Protected by the table",
-      "A rank-5 clue asks you to keep this card while its firework can still reach it.",
+      "This marked five can still score. Keep it.",
     ];
   }
   if (game.useSignal && (type === "rank" || type === "color")) {
@@ -238,13 +238,13 @@ function coach(a: Move): Advice {
         ]
         : [
           "Misleading play clue",
-          "Your teammate would act on this signal and lose a fuse. Reconsider the meaning before committing.",
+          "The signalled card would miss and cost a fuse.",
         ];
     }
     if (type === "rank" && x === 5 && game.rules.fives) {
       return [
         "Save clue",
-        "Each colour has only one five. This clue identifies every five in the recipient’s hand so they can keep it until its four is played.",
+        "Each colour has one five. This clue marks the fives to keep.",
       ];
     }
   }
@@ -255,37 +255,37 @@ function coach(a: Move): Advice {
   if (game.s.last === 1 && someSafe && (type !== "play" || !sure[x])) {
     return [
       "Suboptimal for the final turn",
-      "A point is guaranteed using the public clues. With no turns left afterward, compare the possible identities of each card with what the stacks need.",
+      "A different play guarantees a point on this last turn.",
     ];
   }
   if (type === "play") {
     if (sure[x]) {
       return [
         "Guaranteed point",
-        "Every identity consistent with the clues fits a stack right now.",
+        "Every card this slot could hold fits a stack.",
       ];
     }
     if (!hands[x].some(fits)) {
       return [
         "Avoidable fuse loss",
-        "Every possible identity misses the next rank. Recheck what the stacks need before playing.",
+        "This card cannot fit any stack now.",
       ];
     }
     if (someSafe) {
       return [
         "Avoidable risk",
-        "You can score with certainty this turn. Compare the clues on your hand with the next rank of each stack.",
+        "Another card in your hand is certain to score.",
       ];
     }
     if (game.s.last === 1 && game.s.f > 1) {
       return [
         "Final scoring chance",
-        "This is the last action and the team has a spare fuse. Even a miss leaves the final score unchanged.",
+        "On the final turn, a spare fuse lets you try for one more point.",
       ];
     }
     return [
       "Uncertain play",
-      "Some possible identities fit and others would cost a fuse. Consider whether the team can gain information before taking that risk.",
+      "This card could miss. A clue may identify a safe play.",
     ];
   }
   if (type === "discard") {
@@ -293,11 +293,11 @@ function coach(a: Move): Advice {
     return r.max
       ? [
         "Copy at risk",
-        "This slot could hold the last copy in a reachable sequence. Consider how many higher ranks depend on it.",
+        "This might be a last copy. Losing it can block higher ranks too.",
       ]
       : [
         "Copy-safe discard",
-        "Every possible identity is already played, has a spare, or lies above a missing rank. The remaining cards still support the same score ceiling.",
+        "Every possible card here is spare, played or blocked.",
       ];
   }
   if (p === undefined) {
@@ -310,12 +310,12 @@ function coach(a: Move): Advice {
   if (!informative) {
     return [
       "Repeated information",
-      "The recipient already knows every match and non-match from earlier clues. Consider what new information would help on their turn.",
+      "The recipient already knows which cards match.",
     ];
   }
   return [
     "Informative clue",
-    "This narrows the recipient’s possibilities. Consider whether they can use the information before their next opportunity passes.",
+    "Your teammate learns which cards match.",
   ];
 }
 function autoPick() {
@@ -343,26 +343,7 @@ function autoPick() {
       return;
     }
     const row = recommendedRow(rows), a = row.a, explanation = coach(a);
-    const result = row[key].toFixed(2) + " expected final points";
-    const runner = rows.filter((r) =>
-      (r[`${key}Rank`] ?? 0) > 1
-    ).sort((a, b) => b[key] - a[key])[0];
-    const margin = leaders.length > 1
-      ? "It tied with " + (leaders.length - 1) + " other " +
-        (leaders.length === 2 ? "move" : "moves") + "."
-      : runner
-      ? "The next move averaged " + runner[key].toFixed(2) + " points."
-      : "It was the only legal move.";
-    const reason = explanation[1] + " " + (row[`${key}Orders`]
-      ? "Across all " + row[`${key}Orders`] +
-        " possible hand orders, the reference bots average "
-      : row[`${key}Exact`]
-      ? "On this final turn it gives "
-      : "Across 96 deals consistent with your information, this choice averaged ") +
-      result + ". " + margin + (row[`${key}Contenders`] > 1
-        ? " " + row[`${key}Contenders`] +
-          " moves, including this one, are within two paired standard errors of the leader."
-        : "");
+    const reason = explanation[1];
     if (a.length === 3) {
       game.clueChoice = a;
       game.clueSeat = a[2];
@@ -373,7 +354,7 @@ function autoPick() {
     }
     game.pending = {
       a,
-      advice: ["Recommended · " + label(game.s, a, false), reason],
+      advice: ["Computer suggestion", reason],
       row,
     };
     render();
@@ -415,52 +396,45 @@ function setStrategyMode(value: "human" | "algorithm" | "custom") {
   game.clueSeat = null;
   render();
 }
-function strategyPanel() {
-  const locked = game.log.length > 0 || game.ended,
-    first = !locked && !game.pending && !game.autoPicking;
+function strategyPanel(): string {
+  if (game.ended) return "";
+  const title = game.strategyMode === "human"
+    ? "Human table"
+    : game.strategyMode === "algorithm"
+    ? "Algorithmic table"
+    : "Custom table";
+  const rule = game.rules.human
+    ? "A colour clue to the next player means “play the rightmost match.” Every other clue gives information."
+    : game.rules.coded
+    ? "One clue narrows a card in every teammate’s hand. The tutor shows which clues fit the code."
+    : game.strategyMode === "algorithm"
+    ? "Direct play clues guide the next player. The computer compares the expected score of each move."
+    : "Clues follow the agreements in Table settings.";
+  const suggest = game.pending || game.autoPicking
+    ? ""
+    : '<button class="btn primary" data-click="' +
+      (game.rules.human ? "human-move" : "score-move") +
+      '">Suggest a move</button>';
+  return '<section class="panel"><h2>' + title + "</h2><p>" + rule + "</p>" +
+    suggest + "</section>";
+}
+function strategyOptions(): string {
+  const locked = game.log.length > 0 || game.ended;
   const modes = [["human", "Human table"], ["algorithm", "Algorithmic table"], [
     "custom",
     "Custom agreements",
   ]];
-  const modeName = modes.find(([id]) => id === game.strategyMode)?.[1] ??
-    "Human table";
-  const agreement = game.rules.human
-    ? "Give a colour clue to the next player and they play the newest card it touches. All other clues give information."
-    : game.rules.coded
-    ? "Each clue shares information with every teammate. Open “This deal” to see which clue carries the agreed signal."
-    : game.strategyMode === "algorithm"
-    ? "The computer compares possible moves using direct play clues."
-    : "Your team follows the agreements you selected.";
   const selector = '<label>Strategy <select id="strategy-mode" ' +
     (locked ? "disabled " : "") + 'data-change="change-strategy">' +
     modes.map(([id, title]) =>
       '<option value="' + id + '" ' +
       (id === game.strategyMode ? "selected" : "") + ">" + title + "</option>"
-    ).join("") + "</select></label>";
-  const setup =
-    '<a href="#table-setup" data-click="open-setup">Change players</a>';
-  let guide = "<p><strong>" + agreement + "</strong></p>";
-  if (first) {
-    guide =
-      "<p>Build each of the five colours from 1 to 5. You see your teammates’ cards. They see yours.</p>" +
-      guide;
-  }
-  if (first) {
-    guide += '<div class="buttons"><button class="btn primary" data-click="' +
-      (game.rules.human ? "human-move" : "score-move") +
-      '" >Guide my first move</button><a href="#your-move">Choose my own move</a>' +
-      setup + "</div>";
-  }
-  return '<section class="panel"><h2>' + modeName + "</h2>" + guide +
-    '<details id="strategy-options"><summary>Table strategy</summary>' +
+    ).join("") +
+    "</select></label>";
+  return '<details class="panel" id="strategy-options"><summary>Table settings</summary>' +
     selector +
-    (locked
-      ? "<small> Choose a different strategy before the first move of a new deal.</small>"
-      : "") +
-    (game.rules.human
-      ? "<p>Keep new draws on the right. If a colour clue to the next player touches slots 2 and 4, it asks for slot 4.</p>"
-      : "") +
-    "</details></section>";
+    (locked ? "<p>Choose a strategy before the first move.</p>" : "") +
+    guidelines() + tableSettings() + "</details>";
 }
 function guidelines() {
   const fixed = game.log.length > 0 || game.ended;
@@ -480,8 +454,8 @@ function guidelines() {
     ruleOptions.filter(([k]) => game.rules[k]).length +
     ' active</small></summary><p class="caption">' +
     (fixed
-      ? "Agreed for this game. Choose again on your next deal."
-      : "Agree before the first move. Clear all boxes for literal clues.") +
+      ? "Agreed for this game."
+      : "Choose rules before the first move. Clear all for literal clues.") +
     '</p><div class="rulegrid">' +
     ruleOptions.map(([key, title, desc]) =>
       '<label><input type="checkbox" id="rule-' + key + '" ' +
@@ -494,7 +468,7 @@ function guidelines() {
       '<option value="' + v + '" ' + (game.botLevel === v ? "selected" : "") +
       ">" + t + "</option>"
     ).join("") +
-    "</select></label><small>The score model chooses a leading guideline-compatible move by estimated final score. Practice samples a lower-rated move within the chosen margin when one exists.</small></details>";
+    "</select></label><small>Practice bots can choose a lower-rated move within the selected points margin.</small></details>";
 }
 function changeRule(input: HTMLInputElement) {
   if (game.log.length || game.ended) {
@@ -528,7 +502,7 @@ function selectClue(p: number) {
 }
 function actions(b: GameState) {
   if (game.autoPicking) {
-    return '<section id="your-move" class="panel" role="status"><h2>Comparing moves…</h2><p>The tutor is estimating the team’s final score for each choice.</p></section>';
+    return '<section id="your-move" class="panel" role="status"><h2>Comparing moves…</h2></section>';
   }
   if (game.pending) {
     const key = game.useSignal ? "focus" : "literal", row = game.pending.row;
@@ -541,15 +515,16 @@ function actions(b: GameState) {
     const warning =
       row[`${key}Rated`] && (!rank || rank > 1 && !row[`${key}Close`])
         ? "<p><strong>" + (!rank
-          ? "This move is outside the table policy."
-          : "The tutor estimates a higher score for another move.") +
+          ? "This move breaks the table agreement."
+          : "Another move has a higher estimated score.") +
           "</strong></p>"
         : "";
-    return '<section class="panel coaching" id="coaching" tabindex="-1" aria-labelledby="coaching-title"><small>Move preview · ' +
-      label(b, game.pending.a, false) + '</small><h2 id="coaching-title">' +
-      game.pending.advice[0] + "</h2><p>" + game.pending.advice[1] + "</p>" +
+    return '<section class="panel coaching" id="coaching" tabindex="-1" aria-labelledby="coaching-title"><small>' +
+      game.pending.advice[0] + '</small><h2 id="coaching-title">' +
+      label(b, game.pending.a, false) + "</h2><p>" + game.pending.advice[1] +
+      "</p>" +
       warning +
-      '<div class="buttons"><button class="btn primary" data-click="confirm-move">Confirm move</button><button class="btn" data-click="cancel-preview">Choose another move</button></div>' +
+      '<div class="buttons"><button class="btn primary" data-click="confirm-move">Confirm move</button><button class="btn" data-click="cancel-preview">Go back</button></div>' +
       "<details><summary>" + assessment + " · scoring details</summary>" +
       rankPair(row, evaluate().rows.length, false, key) + "<p>" + row.detail +
       "</p></details></section>";
@@ -566,13 +541,11 @@ function actions(b: GameState) {
     a.length === 3 && a[2] === seat && (!plan || matchesCode(a, plan))
   );
   const slot = game.sel === null ? "" : " slot " + (game.sel + 1);
-  const cardActions = "<h3>Use one of your cards</h3><p>" +
+  const cardActions = "<h3>Play or discard</h3><p>" +
     (game.sel === null
-      ? "Select a card in your hand above."
-      : "You selected slot " + (game.sel + 1) + ".") +
-    (b.k === 8
-      ? " Clues are full, so discarding is unavailable."
-      : " Discarding gives the team one clue token.") +
+      ? "Choose a card from your hand."
+      : "Selected slot " + (game.sel + 1) + ".") +
+    (b.k === 8 ? " Clue tokens are full." : "") +
     "</p>" +
     '<div class="buttons"><button class="btn" ' +
     (game.sel === null ? "disabled" : "") + ' data-click="play-card">Play' +
@@ -581,7 +554,7 @@ function actions(b: GameState) {
     ' data-click="discard-card">Discard' + slot + "</button></div>";
   let clues = "<h3>Give a clue</h3>";
   if (!b.k) {
-    clues += "<p>No clue tokens remain. Choose a card to play or discard.</p>";
+    clues += "<p>No clues left.</p>";
   } else {
     const chooser = '<label>Teammate <select id="clue-recipient" ' +
       (plan ? "disabled " : "") + 'data-change="choose-recipient">' +
@@ -597,21 +570,15 @@ function actions(b: GameState) {
         '" data-value="' + a[1] + '" data-recipient="' + a[2] + '">' + value +
         "</button>";
     }).join("");
-    clues +=
-      "<p>Pick a rank or colour to see what your teammate would learn.</p>" +
-      chooser + '<div class="buttons">' + choices + "</div>";
+    clues += chooser + '<div class="buttons">' + choices + "</div>";
   }
-  const help =
-    (game.rules.human
-      ? '<button class="btn primary" data-click="human-move">Pick human table move</button>'
-      : "") +
-    '<button class="btn" data-click="score-move">Pick highest estimated score</button>';
-  return '<section id="your-move" class="panel" tabindex="-1" aria-labelledby="your-move-title"><h2 id="your-move-title">Your move</h2><p>Choose an action to preview it. You can change your mind before you confirm.</p>' +
-    cardActions + clues +
-    '<details><summary>Help me choose</summary><div class="buttons">' + help +
-    "</div></details>" +
+  const compare = game.rules.human
+    ? '<details><summary>Computer suggestion</summary><button class="btn" data-click="score-move">Compare by score</button></details>'
+    : "";
+  return '<section id="your-move" class="panel" tabindex="-1" aria-labelledby="your-move-title"><h2 id="your-move-title">Your move</h2>' +
+    cardActions + clues + compare +
     (game.pickError
-      ? '<p role="alert">The tutor could not calculate the ranks. Try again or choose your own move.</p>'
+      ? '<p role="alert">Scores are unavailable. Try again or choose a move.</p>'
       : "") +
     "</section>";
 }
@@ -621,7 +588,7 @@ function tableSettings() {
       " and " + botCount + " bot" + (botCount === 1 ? "" : "s");
   return '<details id="table-setup" class="panel"><summary>Players and new deal · ' +
     people +
-    '</summary><p>Choose the total number of seats, then choose how many people will share this device. Bots take the other seats.</p><div class="setup"><label>Total players<select id="players" data-change="seat-count">' +
+    '</summary><p>People share this device. Bots fill the other seats.</p><div class="setup"><label>Total players<select id="players" data-change="seat-count">' +
     [2, 3, 4, 5].map((n) => opt(n, game.players)).join("") +
     '</select></label><label>Human players<select id="humans">' +
     Array.from({ length: game.players }, (_, i) => opt(i + 1, game.humanCount))
@@ -691,7 +658,7 @@ function render() {
   }
   const key = (game.reviewAgreement ?? game.useSignal) ? "focus" : "literal";
   const turnNo = e ? (game.review ?? 0) + 1 : game.log.length + 1;
-  let html = strategyPanel() + dealGuide(b, ctx) + guidelines() +
+  let html = strategyPanel() +
     '<div class="stats toolbar"><b>Turn ' + turnNo + " · " +
     (game.ended ? "Review" : who(view)) + "</b><span>" + score(b) +
     "/25 points　 " + b.k + " clues　 " + b.f + " fuses</span></div>";
@@ -714,14 +681,15 @@ function render() {
       (v === 5 ? "Complete" : "Next " + (v + 1)) + "</small></div>"
     ).join("") + "</div><p><b>" + b.d.length + "</b> in deck" +
     (b.last >= 0 ? " · " + b.last + " final turns" : "") + "</p>" +
-    drawBudget(b, ctx.discards) +
+    (game.ended ? "" : "<details><summary>Remaining turns</summary>" +
+      drawBudget(b, ctx.discards) + "</details>") +
     pileView(b, ctx, e ? (game.review ?? 0) : game.log.length) +
-    '</aside><div class="hands"><h2>Hands</h2><p class="caption">Suit sets the colour. Rank 1 is lightest and rank 5 darkest. The strip shows what clues allow.</p>' +
-    scaleLegend();
+    '</aside><div class="hands"><h2>Hands</h2><p class="caption">Clues appear below each card.</p>';
   for (const p of [...b.h.keys()].filter((p) => p !== view).concat(view)) {
-    html += '<section class="seat"><h3>' + who(p) + " <small>" +
-      (botSeat(p) ? "Bot" : p === view && !game.ended ? "Your hand" : "Human") +
-      "</small></h3>" + cardRow(b, p, ctx, view, game.ended) + "</section>";
+    const title = who(p) === "You" ? "Your hand" : who(p);
+    const role = botSeat(p) ? " <small>Bot</small>" : "";
+    html += '<section class="seat"><h3>' + title + role + "</h3>" +
+      cardRow(b, p, ctx, view, game.ended) + "</section>";
   }
   html += "</div></div>";
   if (!game.ended && game.log.length) {
@@ -775,15 +743,17 @@ function render() {
   }
   if (game.log.length && !game.ended) {
     html +=
-      '<button class="btn" data-click="finish">End and review my moves</button>';
+      '<button class="btn" data-click="finish">End game and review</button>';
   }
   if (game.log.length) {
     html += moveLog();
   }
-  html += tableSettings() +
-    '<details class="panel"><summary>How to read the table and ranks</summary><p>Each hand shows card faces above a strip of possibilities from positive and negative clues. “Any colour · 1–5” means no colour or rank has been ruled out by a clue. Initials on the strip stand for red, yellow, green, blue and white. Hover over a strip for the full names. Your own card faces stay hidden until clues identify them.</p><p>The human table choice follows the visible play, clue and discard rules. Computer ranks estimate each move by final team score using the same guideline-following continuation bots. Bot strength controls actual decisions; the reference policy stays fixed so the comparisons remain consistent. Without hindsight, the tutor averages 96 compatible deals before the final draw. With the deck empty it averages every compatible ordering of the remaining hand. The final turn has an exact expected score. With hindsight, it replays each move on the actual cards and draw order. Equal scores share rank. Rank 1 is the leader under that model. Before the deck empties, small leads can change with another sample of deals. Both ratings use your selected guidelines. In review, choose literal clues to compare the same decision without the agreements. A relay is available when two other players still have turns. If the intervening player acts differently or misses, the second instruction expires. Clues encoding a slot beyond the next hand are literal. Clue bits measure how much the matching pattern narrows possible hands.</p><p>Play ranks 1–5 in each colour. Discard to regain a clue. Losing three fuses scores zero. Each player gets one turn after the last draw.</p><small>Shared clue code adapted from <a href="https://doi.org/10.4169/math.mag.88.5.323">Cox et al.</a> with seat-specific groups. Interface reference: <a href="https://github.com/Hanabi-Live/hanabi-live">Hanabi Live</a>. Local tutor bots.</small></details>';
+  html += dealGuide(b, ctx) + strategyOptions() +
+    '<details class="panel"><summary>Rules and scoring</summary><p>Build all five colours from 1 to 5. See everyone’s hand except your own. Each turn, play a card, give a clue, or discard to recover a clue. A third missed play ends the game with zero points.</p><p>New cards enter on the right. After the last draw, everyone gets one more turn.</p><p>Card shades run from light (1) to dark (5).</p>' +
+    scaleLegend() +
+    '<p>Rank 1 has the highest estimated final score. “Without hindsight” uses the cards you could see and the clues you had. “With hindsight” uses the actual deal. Equal scores share a rank.</p><small>Shared clues: <a href="https://doi.org/10.4169/math.mag.88.5.323">Cox et al.</a> · Interface reference: <a href="https://github.com/Hanabi-Live/hanabi-live">Hanabi Live</a></small></details>';
   html += game.ended
-    ? "<p>Final table score · " + score(game.s) +
+    ? "<p>Final score · " + score(game.s) +
       '/25</p><button class="btn" data-click="restart">New game</button>'
     : "";
   root.innerHTML = html;

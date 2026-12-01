@@ -50,23 +50,23 @@ export function policyReason(
   if (requested) {
     return t === "play" && i === game.lastSignal
       ? ""
-      : "The table agreed to act on the preceding play signal.";
+      : "Your teammate signalled a play. Follow it this turn.";
   }
   if (signal && game.rules.coded && a.length === 3) {
     return matchesCode(a, livePlan())
       ? ""
-      : "The recipient and clue type would encode the wrong group.";
+      : "This recipient and clue type send the wrong signal.";
   }
   if (signal) {
     const cue = relayCue(a, game.s);
     if (cue) {
       if (!validRelay(cue, game.s)) {
-        return "This relay would ask for two plays that cannot both score in order.";
+        return "The two relay cards cannot both score in that order.";
       }
       if (
         game.rules.fives && saveSeat >= 0 && saveSeat !== cue.first &&
         saveSeat !== cue.p
-      ) return "Reserve the last clue to protect the five in the later hand.";
+      ) return "Keep the last clue for the teammate holding a five.";
       return "";
     }
   }
@@ -79,7 +79,7 @@ export function policyReason(
         (game.s.k === 8 || saveSeat !== (game.s.p + 1) % game.players)) &&
       !isSaveAction(a, game.s, saveSeat)
     ) {
-      return "A teammate holds an unprotected, reachable five. Save it before another move.";
+      return "A teammate holds an unmarked five that can still score. Give a save clue.";
     }
     if (
       t === "discard" && risks &&
@@ -87,18 +87,18 @@ export function policyReason(
         r.five + 1e-10 < risks[i].five && r.mean <= risks[i].mean + 1e-10
       )
     ) {
-      return "Another slot has lower risk of losing a five and no higher expected loss of reachable points.";
+      return "Another slot is less likely to lose a five and costs at most as many points on average.";
     }
     if (
       t === "discard" && chance(own[i], (c) => rank(c) === 5) >= 1 - 1e-10 &&
       own[i].some((w, c) => w && loss[c])
-    ) return "This slot is known to be a five that may still score.";
+    ) return "Keep this known five. It could still score.";
   }
   if (t === "play") {
     if (odds >= 1 - 1e-10) return "";
     if (game.s.last === 1 && game.s.f > 1 && odds > 0) return "";
     if (signal && game.rules.risk && game.s.f >= 2 && odds >= .8) return "";
-    return "The clues do not establish a playable card, and the table’s risk rule does not authorize this guess.";
+    return "This card might miss. The table agreement requires better odds.";
   }
   if (t === "discard") {
     return signal && game.rules.fives && game.possible[game.s.p][i].every((c) =>
@@ -111,7 +111,7 @@ export function policyReason(
   const target = signal ? conventionSlot(a, game.s) : -1;
   return p !== undefined && target >= 0 &&
       !playable(game.s, game.s.h[p][target])
-    ? "This clue would signal a card that cannot play."
+    ? "Your teammate would play a card that misses."
     : "";
 }
 export function applyDiscardRules(
@@ -130,10 +130,10 @@ export function applyDiscardRules(
   for (const r of candidates) {
     const risk = risks[r.a[1]];
     if (risk.prob >= 1 - 1e-10) {
-      r[reason] = "Every possible identity is a reachable last copy.";
+      r[reason] = "Every possible card here is the last copy of a rank the team can still build.";
     } else if (risk.prob > 0 && alternatives) {
       r[reason] =
-        "A scoring play or useful clue is available without discarding a possible last copy.";
+        "A scoring play or useful clue avoids risking a last copy.";
     } else if (
       candidates.some((other) => {
         const v = risks[other.a[1]];
@@ -142,7 +142,7 @@ export function applyDiscardRules(
       })
     ) {
       r[reason] =
-        "Another discard is safer in probability or expected points lost, with no worse result on the other measure.";
+        "Another discard has a lower last-copy risk or a smaller average loss, with both risks at least as good.";
     }
   }
 }
@@ -495,17 +495,15 @@ export function evaluateView(
       const row = own[x];
       detail = type === "play"
         ? percent(chance(row, fits)) +
-          " chance to score from the information in this hand and the visible cards."
-        : percent(risk[x].prob) +
-          " chance of losing a reachable last copy. Discarding this slot can remove up to " +
-          risk[x].max +
-          " achievable points. Chance of losing a reachable five: " +
-          percent(risk[x].five) + ". Average material loss: " +
-          risk[x].mean.toFixed(2) + ".";
+          " chance to score, given your clues and the visible cards."
+        : percent(risk[x].prob) + " chance of losing a needed last copy, including " +
+          percent(risk[x].five) + " for a five. Up to " + risk[x].max +
+          (risk[x].max === 1 ? " point" : " points") + " at risk (" +
+          risk[x].mean.toFixed(2) + " on average).";
       if (conditional) {
         comparison = conditional.total
-          ? "The signal rating assumes the preceding single-card clue was a truthful request to play."
-          : "Visible evidence contradicts the play signal. The tutor falls back to literal clues.";
+          ? "This estimate assumes the last play signal was accurate."
+          : "The visible cards rule out the signalled play. This estimate uses literal clues.";
       }
     } else {
       if (!priors.has(p)) {
@@ -532,9 +530,9 @@ export function evaluateView(
           ));
 
       detail = bits.toFixed(2) +
-        " bits from the matching and non-matching slots. " + newPlays +
-        " additional certain play" + (newPlays === 1 ? "" : "s") +
-        " under shared clues.";
+        " bits from the clue’s matches and misses. " + newPlays +
+        " newly identified scoring card" + (newPlays === 1 ? "" : "s") +
+        " from the clue alone.";
       focus = literal;
       if (game.rules.coded) {
         const plan = livePlan();
@@ -546,8 +544,8 @@ export function evaluateView(
       if (cue) {
         playSignal = Boolean(validRelay(cue, game.s));
         comparison = playSignal
-          ? "This clue sets up two successive scoring plays."
-          : "The two indicated slots cannot score in sequence.";
+          ? "Both relay plays score in order."
+          : "At least one relay play would miss.";
       }
       const slot = conventionSlot(a, game.s);
       if (slot >= 0 && canAct) {
@@ -557,9 +555,9 @@ export function evaluateView(
         const extra = ready ? Math.max(0, -Math.log2(Math.min(1, odds))) : 0;
 
         comparison = ready
-          ? "The signal is truthful and adds " + extra.toFixed(2) +
-            " bits about playability."
-          : "The signal would invite a failed play. Check what your teammate would infer.";
+          ? "This play signal adds " + extra.toFixed(2) +
+            " bits about whether the card can score."
+          : "Following this signal would cost a fuse.";
       }
     }
     return {
@@ -575,7 +573,7 @@ export function evaluateView(
       focusRestriction: policyReason(a, true, own, stock.loss, saveSeat, risk),
       detail,
       comparison: comparison ||
-        "The agreement gives this move no extra meaning.",
+        "This move carries no extra signal.",
     };
   });
   for (const key of ["literal", "focus"] as const) {
