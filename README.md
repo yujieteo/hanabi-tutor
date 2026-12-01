@@ -17,3 +17,5 @@ The application lives in `index.html`. It is licensed under the GNU General Publ
 The tutor was written as a standalone learning tool. [Hanabi Live](https://github.com/Hanabi-Live/hanabi-live) was an interface reference, and this project uses the same GPLv3 license. Hanabi was designed by Antoine Bauza. The algorithmic table’s clue code was inspired by [Cox et al.](https://doi.org/10.4169/math.mag.88.5.323).
 
 [Read the lesson on teoyujie.org](https://teoyujie.org/essays/hanabi-tutor/). To check clue conventions and simulate complete games at every table size, run `node test.cjs`.
+
+For a host with a same-origin Content Security Policy, run `python3 build-hosted.py path/to/webroot/hanabi`. This emits the page, stylesheet, application script and Web Worker as separate files.
