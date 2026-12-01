@@ -86,7 +86,6 @@ export function botSeat(p: number) {
 export const game = {
   s: { p: 0, h: [], d: [], t: [], k: 8, f: 3, last: -1 } as GameState,
   log: [] as LogEntry[],
-  sel: null as number | null,
   review: null as number | null,
   round: 0,
   notes: [] as [number | null, number | null][][],
@@ -111,7 +110,5 @@ export const game = {
   logSeat: 0,
   autoPicking: false,
   pickError: false,
-  clueSeat: null as number | null,
-  clueChoice: null as Move | null,
   reviewAgreement: null as boolean | null,
 };
