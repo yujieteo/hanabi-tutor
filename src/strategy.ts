@@ -49,6 +49,124 @@ export function isSaveAction(a: Move, state: GameState, seat: number) {
 }
 // Continuation policy only inspects its own clue masks, public piles and other players' cards.
 // This policy can be followed from the cards, stacks and clue marks at the table.
+function oldestUnmarked(hand: number[]): number {
+  return hand.findIndex((mask) => {
+    const first = 31 - Math.clz32(mask & -mask);
+    return Boolean(mask & ~maskFor("color", suit(first))) &&
+      Boolean(mask & ~rankMasks[rank(first)]);
+  });
+}
+
+// Both players can do this count. A clue giver must leave their own hand
+// among the unknowns when estimating what a teammate can already deduce.
+function unseenCopies(w: Simulation, holder: number): number[] {
+  const copies = w.remaining.slice();
+  for (let seat = 0; seat < w.h.length; seat++) {
+    if (seat !== holder && seat !== w.p) {
+      for (const card of w.h[seat]) copies[card]--;
+    }
+  }
+  return copies;
+}
+
+function liveMask(copies: number[]): number {
+  return copies.reduce((mask, count, card) => count > 0 ? mask | (1 << card) : mask, 0);
+}
+
+interface HumanClue {
+  action: Move;
+  value: number;
+  reason: string;
+}
+
+function humanClue(w: Simulation, ready: number): HumanClue | null {
+  let best: HumanClue | null = null;
+  const n = w.h.length;
+  for (let offset = 1; offset < n && (w.last < 0 || offset < w.last); offset++) {
+    const p = (w.p + offset) % n, hand = w.h[p], known = w.know[p];
+    const common = liveMask(unseenCopies(w, p)), oldest = oldestUnmarked(known);
+    let alreadyReady = 0;
+    for (let i = 0; i < hand.length; i++) {
+      const before = known[i] & common;
+      if (before && !(before & ~ready)) alreadyReady |= 1 << hand[i];
+    }
+    for (const type of ["rank", "color"] as const) {
+      let visited = 0;
+      for (const card of hand) {
+        const value = type === "rank" ? rank(card) : suit(card);
+        if (visited & (1 << value)) continue;
+        visited |= 1 << value;
+
+        const mask = maskFor(type, value);
+        let newest = -1, newPlays = 0, marks = 0, counted = alreadyReady;
+        for (let i = 0; i < hand.length; i++) {
+          const id = 1 << hand[i], hit = Boolean(mask & id);
+          if (hit) newest = i;
+          const before = known[i] & common;
+          const after = before & (hit ? mask : ~mask);
+          if (before === after) continue;
+          if (hit) marks++;
+          // Two copies of the same card can add only one point to a stack.
+          if ((before & ~ready) && !(after & ~ready) && !(counted & id)) {
+            counted |= id;
+            newPlays++;
+          }
+        }
+        const signal = type === "color" && offset === 1;
+        const focus = hand[newest];
+        if (signal) {
+          if (!playable(w, focus)) continue;
+          if (!(counted & (1 << focus))) newPlays++;
+        }
+        const save = type === "rank" && oldest >= 0 && !alreadyReady &&
+          Boolean(mask & (1 << hand[oldest])) && w.loss[hand[oldest]] > 0;
+        const saveFive = type === "rank" && value === 5 && offset === 1 && !alreadyReady &&
+          hand.some((c, i) => rank(c) === 5 && w.loss[c] > 0 && (known[i] & common & ~mask));
+        if (!newPlays && !save && !saveFive) continue;
+        const follows = signal && rank(focus) < 5 &&
+          w.h.some((cards, seat) => seat !== w.p && cards.includes(focus + 1));
+        // Prefer a clue that frees multiple plays. A five at the discard slot
+        // can take priority over one play. Break close choices by what follows.
+        const priority = 20 * newPlays + 15 * Number(save) + 12 * Number(saveFive) +
+          3 * Number(follows) + 4 * Number(signal && rank(focus) === 5 && w.k < 8) +
+          Math.min(marks, 3) - offset / n;
+        if (best && priority <= best.value) continue;
+        const reason = newPlays > 1 ? "One clue sets up more than one scoring card." :
+          save || saveFive ? "Mark the last copy before its holder might discard it." :
+          signal ? "Your next teammate can play the newest card of this colour." :
+          "This clue lets a teammate identify a scoring card.";
+        best = { action: [type, value, p], value: priority, reason };
+      }
+    }
+  }
+  return best;
+}
+
+function discardChoice(w: Simulation, copies: number[], unseen: number, spent: number) {
+  let slot = 0, lowestRisk = Infinity, fewestNeeded = Infinity;
+  for (let i = 0; i < w.know[w.p].length; i++) {
+    let total = 0, loss = 0, needed = 0;
+    for (let bits = w.know[w.p][i] & unseen; bits; bits &= bits - 1) {
+      const c = 31 - Math.clz32(bits & -bits), count = copies[c];
+      total += count;
+      if (w.loss[c]) {
+        // Losing a last copy cuts off higher ranks. Give single-copy fives
+        // extra protection even when they are the only point at stake.
+        loss += count * (w.loss[c] + 1 + (rank(c) === 5 ? 2 : 0));
+      }
+      if (!(spent & (1 << c)) && copies[c] === w.remaining[c]) needed += count;
+    }
+    if (!total) continue;
+    const risk = loss / total, need = needed / total;
+    if (risk < lowestRisk || (risk === lowestRisk && need < fewestNeeded)) {
+      slot = i;
+      lowestRisk = risk;
+      fewestNeeded = need;
+    }
+  }
+  return { slot, safe: lowestRisk === 0 };
+}
+
 export function memoryMove(
   w: Simulation,
   explain: true,
@@ -59,101 +177,66 @@ export function memoryMove(
   explain = false,
 ): Move | { a: Move; reason: string } {
   const result = (a: Move, reason: string) => explain ? { a, reason } : a;
-  const n = w.h.length, p = w.p, next = (p + 1) % n, own = w.know[p];
-  let ready = 0, spent = 0, live = 0, critical = 0;
+  const own = w.know[w.p], copies = unseenCopies(w, w.p), unseen = liveMask(copies);
+  let ready = 0, spent = 0;
   for (let c = 0; c < 25; c++) {
-    if (!w.remaining[c]) continue;
-    live |= 1 << c;
     if (playable(w, c)) ready |= 1 << c;
     if (rank(c) <= w.t[suit(c)] || rank(c) > w.tops[suit(c)]) spent |= 1 << c;
-    if (w.loss[c]) critical |= 1 << c;
   }
-  if (w.signal >= 0 && (own[w.signal] & ready)) {
-    return result(
-      ["play", w.signal],
-      "Play the newest card touched by the last colour clue.",
-    );
+  if (w.signal >= 0 && (own[w.signal] & unseen & ready)) {
+    return result(["play", w.signal], "Play the newest card touched by the last colour clue.");
   }
-  const certain = own.findIndex((m) => (m & live) && !(m & live & ~ready));
+  const end = w.last >= 1 ? endPlayOdds(copies, own, ready) : null;
+  const certain = own.findIndex((m, i) =>
+    end ? end[i] >= 1 - 1e-10 : Boolean(m & unseen) && !(m & unseen & ~ready)
+  );
   if (certain >= 0) {
+    return result(["play", certain], "The clues and visible cards leave only scoring possibilities.");
+  }
+  if (w.last === 1 && w.f >= 2 && end && Math.max(...end) > 0) {
     return result(
-      ["play", certain],
-      "Every card this slot could hold fits a stack now.",
+      ["play", end.indexOf(Math.max(...end))],
+      "Last turn with a spare fuse. Try the slot most likely to score.",
     );
   }
-  const spare = own.findIndex((m) => (m & live) && !(m & live & ~spent));
-  let usefulRank: Move | null = null;
   if (w.k && w.last !== 1) {
-    for (const c of w.h[next]) {
-      const a: Move = ["color", suit(c), next], i = conventionSlot(a, w);
-      if (i >= 0 && playable(w, w.h[next][i])) {
-        return result(
-          a,
-          "Your next teammate can play the newest card of this colour.",
-        );
-      }
-    }
-    for (let d = 1; d < n && (w.last < 0 || d < w.last); d++) {
-      const seat = (p + d) % n;
-      for (let i = 0; i < w.h[seat].length; i++) {
-        const c = w.h[seat][i], r = rank(c), mask = w.know[seat][i] & live;
-        if (!(mask & ~rankMasks[r])) continue;
-        if (w.loss[c] && d === 1 && r === 5) {
-          return result(
-            ["rank", r, seat],
-            "Each colour has only one five. Mark this one so your teammate can keep it.",
-          );
-        }
-        if (!usefulRank && playable(w, c)) usefulRank = ["rank", r, seat];
-      }
-    }
+    const clue = humanClue(w, ready);
+    if (clue) return result(clue.action, clue.reason);
   }
+  const spare = own.findIndex((m) => (m & unseen) && !(m & unseen & ~spent));
   if (w.k < 8 && spare >= 0) {
-    return result(
-      ["discard", spare],
-      "Every possible card here is played or blocked. Discard it for a clue token.",
-    );
+    return result(["discard", spare], "Every possible card here is played or blocked. Recover a clue token.");
   }
-  if (usefulRank) {
-    return result(
-      usefulRank,
-      "This number marks a card the stacks need. Its holder can play once they know it fits.",
-    );
+  const discard = discardChoice(w, copies, unseen, spent);
+  if (w.k < 8 && discard.safe) {
+    return result(["discard", discard.slot], "The remaining copies keep every reachable rank in play.");
   }
-  const safe = own.findIndex((m) => (m & live) && !(m & critical));
-  if (w.k < 8 && safe >= 0) {
-    return result(
-      ["discard", safe],
-      "Discarding this card keeps every reachable rank in play.",
-    );
-  }
-  if (w.k >= 4 && w.last !== 1) {
-    for (let d = 1; d < n && (w.last < 0 || d < w.last); d++) {
-      const seat = (p + d) % n;
-      for (let i = 0; i < w.h[seat].length; i++) {
-        const r = rank(w.h[seat][i]);
-        if (w.know[seat][i] & live & ~rankMasks[r]) {
-          return result(
-            ["rank", r, seat],
-            "This number gives a teammate new information. Discarding could lose a last copy.",
-          );
+  if ((w.k >= 3 && w.last !== 1) || w.k === 8) {
+    const n = w.h.length, next = (w.p + 1) % n;
+    let best: Move = ["rank", rank(w.h[next][0]), next], bestValue = -1;
+    const live = liveMask(w.remaining);
+    for (let offset = 1; offset < n && (w.last < 0 || offset < w.last); offset++) {
+      const p = (w.p + offset) % n;
+      for (let i = 0; i < w.h[p].length; i++) {
+        const c = w.h[p][i], r = rank(c);
+        if (!(w.know[p][i] & live & ~rankMasks[r])) continue;
+        const value = 2 * Number(w.loss[c] > 0) + Number(playable(w, c));
+        if (value > bestValue) {
+          bestValue = value;
+          best = ["rank", r, p];
         }
       }
     }
+    if (bestValue >= 0 || w.k === 8) {
+      return result(best, "Use a number clue to keep a card for later.");
+    }
   }
-  if (w.k === 8) {
-    return result(
-      ["rank", rank(w.h[next][0]), next],
-      "All eight clue tokens are available. Give a number clue.",
-    );
-  }
-  const unmarked = own.findIndex((m) => m === allMask);
-  const uncertain = own.findIndex((m) => m & live & ~critical);
   return result(
-    ["discard", unmarked >= 0 ? unmarked : uncertain >= 0 ? uncertain : 0],
-    "A discard could lose a last copy. Prefer the oldest unmarked card when you must take that risk.",
+    ["discard", discard.slot],
+    "Every slot could hold a last copy. This one looks least costly after protecting fives and lower ranks.",
   );
 }
+
 export function memoryAdvice(): { a: Move; reason: string } {
   const remaining = game.discards.map((v, c) =>
     counts[rank(c)] - v - Number(rank(c) <= game.s.t[suit(c)])

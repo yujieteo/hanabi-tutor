@@ -11,9 +11,7 @@ import type {
 import {
   act,
   botSeat,
-  chance,
   chooseBot,
-  conventionSlot,
   evaluate,
   game,
   label,
@@ -24,20 +22,16 @@ import {
   moves,
   next,
   over,
-  playable,
   rank,
   recommendedRow,
-  relayCue,
   ruleOptions,
   score,
   seatGuidelines,
   selectBotMove,
-  sharedExplanation,
   snapshot,
   start as resetDeal,
   suit,
   suits,
-  validRelay,
   who,
 } from "./core.js";
 import {
@@ -159,178 +153,6 @@ function requestRatings(
   };
   current.postMessage(context);
 }
-function beliefs() {
-  return evaluate().own.map((row) => row.flatMap((v, c) => v > 0 ? [c] : []));
-}
-function coach(a: Move): Advice {
-  const [type, x, p] = a;
-  if (game.rules.coded && p !== undefined) {
-    return ["Shared information clue", sharedExplanation(livePlan())];
-  }
-  const cue = game.useSignal ? relayCue(a, game.s) : null;
-  if (cue) {
-    return [
-      validRelay(cue, game.s) ? "Two-play relay" : "Broken relay",
-      "The clue asks " + who(cue.first) + " to play slot " + (cue.lead + 1) +
-      ", then " + who(cue.p) + " to play slot " + (cue.tail + 1) + ". " +
-      (validRelay(cue, game.s)
-        ? "Both plays score in that order."
-        : "Recheck both ranks against the shared stacks."),
-    ];
-  }
-  if (type === "discard") {
-    const evaluation = evaluate(),
-      row = evaluation.rows.find((r) => r.a[0] === type && r.a[1] === x);
-    const warning = row
-      ?.[game.useSignal ? "focusRestriction" : "literalRestriction"];
-    if (warning) {
-      return [
-        "Discard warning",
-        warning + " Estimated last-copy risk: " +
-        (100 * evaluation.risk[x].prob).toFixed(1) + "%.",
-      ];
-    }
-  }
-  if (game.useSignal && game.rules.fives) {
-    const row = evaluate().rows.find((r) =>
-      r.a[0] === type && r.a[1] === x && r.a[2] === p
-    );
-    if (row?.focusRestriction?.startsWith("A teammate holds")) {
-      return [
-        "Five needs protection",
-        "A teammate may discard an unmarked five. A save clue can protect it.",
-      ];
-    }
-    if (
-      type === "discard" && row?.focusRestriction?.startsWith("Another slot")
-    ) {
-      return [
-        "Avoidable five risk",
-        "Another discard puts the five at less risk.",
-      ];
-    }
-  }
-  if (game.useSignal && type === "play" && x === game.lastSignal) {
-    return [
-      "Play requested",
-      "Your teammate signalled this card to play now.",
-    ];
-  }
-  if (game.useSignal && game.rules.risk && type === "play" && game.s.f >= 2) {
-    const odds = chance(evaluate().own[x], (c) => playable(game.s, c));
-    if (odds >= .8 && odds < 1 - 1e-10) {
-      return [
-        "Calculated play",
-        "The chance of scoring meets the table’s 80% threshold. A miss costs one fuse.",
-      ];
-    }
-  }
-  if (
-    game.useSignal && type === "discard" && game.rules.fives &&
-    game.notes[game.s.p][x][1] === 5 && evaluate().risk[x].max
-  ) {
-    return [
-      "Protected by the table",
-      "This marked five can still score. Keep it.",
-    ];
-  }
-  if (game.useSignal && (type === "rank" || type === "color")) {
-    const target = conventionSlot(a, game.s);
-    if (target >= 0) {
-      const matches = game.s.h[p].filter((c) =>
-        (type === "rank" ? rank(c) : suit(c)) === x
-      ).length;
-      const meaning = matches > 1
-        ? "The rightmost of " + matches + " matches is slot " + (target + 1) +
-          ". The other matches keep the clue for later."
-        : "The clue singles out slot " + (target + 1) + ".";
-      return playable(game.s, game.s.h[p][target])
-        ? [
-          "Play clue",
-          meaning + " Your teammate can score on their next turn.",
-        ]
-        : [
-          "Misleading play clue",
-          "The signalled card would miss and cost a fuse.",
-        ];
-    }
-    if (type === "rank" && x === 5 && game.rules.fives) {
-      return [
-        "Save clue",
-        "Each colour has one five. This clue marks the fives to keep.",
-      ];
-    }
-  }
-  const hands = beliefs(),
-    fits = (c: number) => playable(game.s, c),
-    sure = hands.map((opts) => opts.every(fits)),
-    someSafe = sure.includes(true);
-  if (game.s.last === 1 && someSafe && (type !== "play" || !sure[x])) {
-    return [
-      "Suboptimal for the final turn",
-      "A different play guarantees a point on this last turn.",
-    ];
-  }
-  if (type === "play") {
-    if (sure[x]) {
-      return [
-        "Guaranteed point",
-        "Every card this slot could hold fits a stack.",
-      ];
-    }
-    if (!hands[x].some(fits)) {
-      return [
-        "Avoidable fuse loss",
-        "This card cannot fit any stack now.",
-      ];
-    }
-    if (someSafe) {
-      return [
-        "Avoidable risk",
-        "Another card in your hand is certain to score.",
-      ];
-    }
-    if (game.s.last === 1 && game.s.f > 1) {
-      return [
-        "Final scoring chance",
-        "On the final turn, a spare fuse lets you try for one more point.",
-      ];
-    }
-    return [
-      "Uncertain play",
-      "This card could miss. A clue may identify a safe play.",
-    ];
-  }
-  if (type === "discard") {
-    const r = evaluate().risk[x];
-    return r.max
-      ? [
-        "Copy at risk",
-        "This might be a last copy. Losing it can block higher ranks too.",
-      ]
-      : [
-        "Copy-safe discard",
-        "Every possible card here is spare, played or blocked.",
-      ];
-  }
-  if (p === undefined) {
-    throw Error("Clues require a recipient");
-  }
-  const prop = type === "rank" ? rank : suit;
-  const informative = game.s.h[p].some((c, i) =>
-    game.possible[p][i].some((v) => (prop(v) === x) !== (prop(c) === x))
-  );
-  if (!informative) {
-    return [
-      "Repeated information",
-      "The recipient already knows which cards match.",
-    ];
-  }
-  return [
-    "Informative clue",
-    "Your teammate learns which cards match.",
-  ];
-}
 function autoPick() {
   rememberPreviewOrigin();
   if (
@@ -356,8 +178,10 @@ function autoPick() {
       render();
       return;
     }
-    const row = recommendedRow(rows), a = row.a, explanation = coach(a);
-    const reason = explanation[1];
+    const row = recommendedRow(rows), a = row.a;
+    const reason = "Highest estimated team score among moves allowed by this policy: " +
+      row[key].toFixed(2) + "/25." +
+      (row[`${key}Contenders`] > 1 ? " Other moves scored too closely to distinguish." : "");
     game.pending = {
       a,
       advice: ["Computer suggestion", reason],
@@ -367,7 +191,7 @@ function autoPick() {
     document.getElementById("coaching")?.focus();
   });
 }
-function propose(a: Move, advice: Advice = coach(a)): void {
+function propose(a: Move, advice: Advice | null = null): void {
   rememberPreviewOrigin();
   const { rows } = evaluate();
   const row = rows.find((candidate) => candidate.a.join() === a.join());
@@ -619,10 +443,9 @@ function cardActions(b: GameState, card: SelectedCard): string {
 function preview(b: GameState): string {
   if (game.pending) {
     const row = game.pending.row, key = game.useSignal ? "focus" : "literal";
-    const hint = selectionHint(row, key);
+    const hint = selectionHint(row, key, game.pending.advice?.[0] !== "Computer suggestion");
     const odds = oddsText(row, key);
-    const why = game.pending.advice[0] === "Human suggestion" ||
-        game.pending.advice[0] === "Computer suggestion"
+    const why = game.pending.advice
       ? "<p><b>Why this move</b> · " + game.pending.advice[1] + "</p>"
       : "";
     const selected = game.pending.a;
@@ -716,7 +539,7 @@ function render() {
   if (!game.ended && botSeat(game.s.p)) {
     root.innerHTML = '<section class="panel" role="status"><h2>' +
       who(game.s.p) + " is choosing a move…</h2><small>" +
-      levels[game.botLevel] + "</small></section>";
+      (game.rules.human && game.botLevel === "best" ? "Following the human table rule" : levels[game.botLevel]) + "</small></section>";
     return;
   }
   if (game.curtain && !game.ended) {
@@ -848,10 +671,10 @@ function render() {
         game.log.length + (game.log.length === 1 ? " turn" : " turns") +
         "</summary>" + moveLog() + "</details>";
   }
-  html += dealGuide(b, ctx) + strategyOptions() +
+  html += dealGuide(b, ctx, e?.rows ?? evaluate().rows) + strategyOptions() +
     '<details class="panel"><summary>Rules and scoring</summary><p>Build all five colours from 1 to 5. See everyone’s hand except your own. Each turn, play a card, give a clue, or discard to recover a clue. A third missed play ends the game with zero points.</p><p>New cards enter on the right. After the last draw, everyone gets one more turn.</p><p>Card shades run from light (1) to dark (5).</p>' +
     scaleLegend() +
-    '<p>Rank 1 has the highest estimated final score. “Without hindsight” uses the cards you could see and the clues you had. “With hindsight” uses the actual deal. Equal scores share a rank.</p><small>Shared clues: <a href="https://doi.org/10.4169/math.mag.88.5.323">Cox et al.</a> · Interface reference: <a href="https://github.com/Hanabi-Live/hanabi-live">Hanabi Live</a></small></details>';
+    '<p>Rank 1 leads the score model under the selected rules. The human suggestion follows the table rule and can rank differently. “Without hindsight” uses the cards you could see and the clues you had. “With hindsight” uses the actual deal. Equal scores share a rank.</p><small>Shared clues: <a href="https://doi.org/10.4169/math.mag.88.5.323">Cox et al.</a> · Interface reference: <a href="https://github.com/Hanabi-Live/hanabi-live">Hanabi Live</a></small></details>';
   html += game.ended
     ? "<p>Final score · " + score(game.s) +
       '/25</p><button class="btn" data-click="restart">New game</button>'

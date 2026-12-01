@@ -10,6 +10,8 @@ import type {
 import {
   conventionSlot,
   counts,
+  evaluate,
+  memoryAdvice,
   game,
   label,
   material,
@@ -37,12 +39,6 @@ export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
   if (!moveRank) {
     return "";
   }
-  if (
-    e.context.rules.human && key === "focus" && e.humanChoice === e.a.join() &&
-    moveRank > 1
-  ) {
-    return "You followed the human rule. The computer estimated a higher score for another move.";
-  }
   if (moveRank === 1) {
     return actual === 1
       ? "Your move ranked first both before and after the reveal."
@@ -51,14 +47,16 @@ export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
   if (r[`${key}Close`] && !r[`${key}Exact`]) {
     return "The estimated scores are too close to call.";
   }
-  const best = e.rows.filter((x) => x[`${key}Rank`] === 1),
-    types = new Set(best.map((x) => x.a[0])),
-    state = e.s;
+  if (e.context.rules.human && key === "focus" && e.humanChoice === e.a.join()) {
+    return "You followed the human rule. The computer estimated a higher score for another move.";
+  }
+  const state = e.s;
   const c = state.h[state.p][i];
   let lesson;
   if (type === "play" && !playable(state, c)) {
-    lesson =
-      "Before risking a fuse, check whether every possible card fits a stack.";
+    const odds = key === "literal" ? r.literalPlayOdds ?? r.playOdds : r.signalPlayOdds ?? r.playOdds;
+    lesson = odds === undefined ? "The play cost a fuse."
+      : "The play cost a fuse. Its chance to score before the reveal was " + percentChance(odds) + ".";
   } else if (type === "discard") {
     const remaining = Array.from(
       { length: 25 },
@@ -71,7 +69,7 @@ export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
       ? "The discarded card was the last reachable " + name(c) +
         ". That cost up to " + loss +
         " points. Check the discard pile before risking another copy."
-      : "No last copy was lost. Playing a spare can still save a turn.";
+      : "The discard recovered a clue and kept every reachable rank in play.";
   } else if (type === "rank" || type === "color") {
     const slot = key === "focus" ? conventionSlot(e.a, state) : -1;
     if (slot >= 0 && !playable(state, state.h[p][slot])) {
@@ -87,12 +85,8 @@ export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
       lesson =
         "Look for a clue your teammate can act on next turn.";
     }
-  } else if (types.has("rank") || types.has("color")) {
-    lesson =
-      "A clue can set up more points than an immediate play.";
   } else {
-    lesson =
-      "Compare the clues and turns each move leaves for the team.";
+    lesson = "Your play scored. The model estimated a higher team finish for another move.";
   }
   return (actual === 1
     ? "Your move ranked first after the reveal. "
@@ -158,6 +152,7 @@ export function scoreBreakdown() {
         Number(rank(c) <= game.s.t[suit(c)])),
     ).ceiling;
   const losses = [];
+  let lessonTurn = -1, lesson = "", largestAvoidableLoss = 0;
   for (let i = 0; i < game.log.length; i++) {
     const e = game.log[i], [t, x] = e.a, b = e.s, c = b.h[b.p][x];
     if (t !== "discard" && (t !== "play" || playable(b, c))) {
@@ -171,11 +166,30 @@ export function scoreBreakdown() {
     );
     const loss = material(b.t, remaining).loss[c];
     if (loss) {
+      const spare = e.rows.find((r) => r.a[0] === "discard" && r.expectedLoss === 0);
+      if (t === "discard" && spare && loss > largestAvoidableLoss) {
+        largestAvoidableLoss = loss;
+        lessonTurn = i;
+        lesson = "Slot " + (spare.a[1] + 1) + " was safe to discard. Losing " +
+          name(c) + " put " + loss + (loss === 1 ? " point" : " points") + " out of reach.";
+      }
       losses.push(
         '<li><button class="reviewlink" data-click="jump-turn" data-turn="' +
           i + '">Turn ' + (i + 1) + " · " + who(b.p) + " · " + name(c) +
           "</button> Lost points: " + loss + ".</li>",
       );
+    }
+  }
+  const last = game.log.at(-1);
+  if (lessonTurn < 0 && last?.s.last === 1 && last.a[0] !== "play") {
+    const plays = last.rows.filter((r) => r.a[0] === "play");
+    const sure = plays.find((r) => r.certainPlay);
+    if (sure) {
+      lessonTurn = game.log.length - 1;
+      lesson = "On the last turn, slot " + (sure.a[1] + 1) + " was certain to score.";
+    } else if (last.s.f > 1 && plays.some((r) => (r.playOdds ?? 0) > 0)) {
+      lessonTurn = game.log.length - 1;
+      lesson = "A last-turn play had a chance to score. With a spare fuse, a miss would keep the same score.";
     }
   }
   const finalIndex = game.log.findIndex((e) => e.s.last >= 0);
@@ -201,7 +215,10 @@ export function scoreBreakdown() {
     (game.s.f === 0
       ? " The third blown fuse reset the score to zero."
       : "") +
-    "</p>" + clockNote +
+    "</p>" +
+    (lessonTurn >= 0 ? '<p><button class="reviewlink" data-click="jump-turn" data-turn="' +
+      lessonTurn + '">Review turn ' + (lessonTurn + 1) + "</button> · " + lesson + "</p>" : "") +
+    clockNote +
     (losses.length
       ? "<details><summary>Last copies lost</summary><ul>" +
         losses.join("") + "</ul></details>"
@@ -209,23 +226,72 @@ export function scoreBreakdown() {
     "</section>";
 }
 /** Pre-move evidence only. Safe to show before the player commits. */
-export function selectionHint(row: RatingRow, key: RatingKey): string {
+export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = true): string {
+  const [action, value, seat] = row.a;
+  const human = useHumanRule && key === "focus" && game.rules.human;
+  const humanMove = human ? memoryAdvice().a : null;
+  // The human rule and the rollout model can prefer different moves.
+  if (humanMove?.join() === row.a.join()) return "";
+  const playOdds = key === "literal" ? row.literalPlayOdds ?? row.playOdds
+    : row.signalPlayOdds ?? row.playOdds;
+  if (action === "play" && playOdds === 0) {
+    return "None of this card’s possible identities fits a stack yet.";
+  }
+  if (human && humanMove) {
+    if (humanMove[0] === "play" && humanMove[1] === game.lastSignal &&
+      (action !== "play" || value !== game.lastSignal)) {
+      return "What did the last colour clue ask you to do?";
+    }
+    if (action === "play") {
+      if (playOdds === undefined || playOdds >= 1 - 1e-10) return "";
+      if (game.s.last === 1 && game.s.f > 1) {
+        const preferred = humanMove[0] === "play" ? evaluate().rows.find((other) =>
+          other.a[0] === "play" && other.a[1] === humanMove[1]) : null;
+        return (preferred?.signalPlayOdds ?? preferred?.playOdds ?? 0) > playOdds + 1e-10
+          ? "On this last turn, compare each slot’s chance to score." : "";
+      }
+      return "Could this card miss? The human rule waits for certainty or a play signal.";
+    }
+    if (seat !== undefined) {
+      const focus = conventionSlot(row.a, game.s);
+      if (focus >= 0 && !playable(game.s, game.s.h[seat][focus])) {
+        return "Check the rightmost match against the stacks. That is the card this clue asks for.";
+      }
+      if (game.s.last >= 0 && (seat - game.s.p + game.players) % game.players >= game.s.last) {
+        return "Count the turns left. Will this teammate get another turn?";
+      }
+      if (focus >= 0 || row.usefulClue) return "";
+    }
+    if (action === "discard" && row.expectedLoss > 0 &&
+      (humanMove[0] !== "discard" || evaluate().risk[humanMove[1]].mean < row.expectedLoss - 1e-10)) {
+      return "Could this discard lose the last copy of a rank you still need?";
+    }
+    if (humanMove[0] === "play") return game.s.last === 1 && game.s.f > 1
+      ? "This is the last turn. Could a spare fuse give the team one more point?"
+      : "Check whether your clues already guarantee a scoring play.";
+    if (humanMove[0] === "color" && conventionSlot(humanMove, game.s) >= 0) {
+      return "Could a colour clue set up a play for the next teammate?";
+    }
+    if (humanMove[0] === "rank" && humanMove[1] === 5 && action === "discard") {
+      return "Does the teammate holding a five know to keep it?";
+    }
+    return "";
+  }
   if (row[`${key}Rank`] === 1) return "";
   const restriction = row[`${key}Restriction`];
-  if (restriction) return restriction;
+  if (restriction) {
+    if (restriction.includes("signalled a play")) return "What did the last clue ask you to do?";
+    if (restriction.includes("relay")) return "Would both requested plays score in order?";
+    if (restriction.includes("signal") || restriction.includes("teammate would play")) return "Check how the recipient will read this clue.";
+    if (restriction.includes("five")) return "Check which fives still need protection.";
+    if (action === "discard") return "Could this discard lose a last copy?";
+    if (action === "play") return "Check the chance of scoring before risking a fuse.";
+    return "Check this move against the table agreement.";
+  }
   if (!row[`${key}Rated`] || !row[`${key}Rank`] ||
-    row[`${key}Close`]) return "";
-  if (row.a[0] === "discard") {
-    return row.expectedLoss > 0
-      ? "Check the discard pile. Could this be a last copy?"
-      : "Could this spare card score before time runs out?";
-  }
-  if (row.a[0] === "play") {
-    return row.certainPlay
-      ? "Could a clue set up two scoring turns?"
-      : "Check which possible cards fit a stack.";
-  }
-  return "Can your teammate use this clue on their next turn?";
+    (!row[`${key}Exact`] && row[`${key}Close`])) return "";
+  return "The model gives another move a higher expected final score.";
+
 }
 
 function percentChance(p: number): string {
@@ -252,7 +318,10 @@ export function oddsText(
   }
   const perfect = row[`${key}Perfect`];
   if (row[`${key}Rated`] && Number.isFinite(perfect) && row[`${key}Rank`] !== null) {
-    text += " Estimated chance of 25/25: " + percentChance(perfect) + ".";
+    const n = row[`${key}Orders`];
+    text += row[`${key}Exact`]
+      ? " Chance of 25/25 under this policy: " + percentChance(perfect) + "."
+      : " Perfect finishes in sampled deals: " + Math.round(perfect * n) + " of " + n + ".";
   }
   return text;
 }

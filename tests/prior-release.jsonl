@@ -1,7 +1,7 @@
-{"mode":"human","players":2,"move":["color",0,1],"expected":20.583333333333332,"score":18,"turns":71}
-{"mode":"human","players":3,"move":["color",0,2],"expected":17.708333333333332,"score":14,"turns":67}
-{"mode":"human","players":4,"move":["color",0,2],"expected":16.770833333333332,"score":11,"turns":66}
-{"mode":"human","players":5,"move":["color",0,3],"expected":15.291666666666666,"score":14,"turns":61}
+{"mode":"human","players":2,"move":["rank",3,1],"expected":21.104166666666668,"score":19,"turns":73}
+{"mode":"human","players":3,"move":["color",2,1],"expected":20.46875,"score":22,"turns":62}
+{"mode":"human","players":4,"move":["rank",2,2],"expected":20.958333333333332,"score":17,"turns":64}
+{"mode":"human","players":5,"move":["rank",1,1],"expected":19.239583333333332,"score":16,"turns":59}
 {"mode":"algorithm","players":2,"move":["color",0,1],"expected":21.385416666666668,"score":16,"turns":68}
 {"mode":"algorithm","players":3,"move":["color",0,2],"expected":23.21875,"score":24,"turns":59}
 {"mode":"algorithm","players":4,"move":["color",3,1],"expected":24.90625,"score":25,"turns":58}

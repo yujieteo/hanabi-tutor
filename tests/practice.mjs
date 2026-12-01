@@ -8,12 +8,16 @@ import {
   evaluate,
   game,
   initEngine,
+  memoryAdvice,
   over,
   recommendedRow,
   score,
   seatGuidelines,
   start,
+  suit,
 } from "../dist/core.js";
+
+import { selectionHint } from "../dist/review.js";
 
 await initEngine(
   await readFile(new URL("../dist/engine.wasm", import.meta.url)),
@@ -49,3 +53,25 @@ for (const line of fixtures.trim().split("\n")) {
     }
   });
 }
+
+test("the human coach accepts its own advice and warns about a false colour signal", () => {
+  game.players = 3;
+  game.strategyMode = "human";
+  game.rules = seatGuidelines(game.players);
+  start();
+  // An opening colour clue touches both reds. The newest red is a two.
+  const cards = game.s.h.flat().concat(game.s.d);
+  const take = (id) => cards.splice(cards.indexOf(id), 1)[0];
+  const partner = [0, 1, 6, 12, 18].map(take);
+  const other = [5, 10, 15, 20, 24].map(take);
+  game.s.h = [cards.splice(0, 5), partner, other];
+  game.s.d = cards;
+  const rows = evaluate().rows;
+  const preferred = rows.find((row) => row.a.join() === memoryAdvice().a.join());
+  assert.ok(preferred);
+  assert.equal(selectionHint(preferred, "focus"), "");
+  const red = rows.find(({ a }) => a[0] === "color" && a[1] === suit(0) && a[2] === 1);
+  assert.match(selectionHint(red, "focus"), /rightmost/);
+  const blindPlay = rows.find(({ a }) => a[0] === "play");
+  assert.match(selectionHint(blindPlay, "focus"), /miss/);
+});
