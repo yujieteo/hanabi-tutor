@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type { GameState, Snapshot } from "./types.js";
+import type { GameState, RatingRow, Snapshot } from "./types.js";
 import {
   botSeat,
   clueMasks,
@@ -106,7 +106,7 @@ export function cardRow(
     stock = material(b.t, rem);
   const exactSets: string[] = [];
   const unmarkedHand = ctx.possible[p].every((ids) => ids.length === 25);
-  const risks = hidden ? evaluate().risk : [];
+  const own = hidden ? evaluate() : null;
   const row = '<div class="handrow" role="group" aria-label="' + holder + ' hand' +
     '"' + instruction + '>' + b.h[p].map((c, i) => {
       const allowed = ctx.possible[p][i],
@@ -127,12 +127,15 @@ export function cardRow(
         ? suits[cols[0]]
         : cols.map((v) => suits[v][0]).join("/");
       const ranks = nums.join("/");
-      const signalled = game.useSignal && p === b.p && ctx.lastSignal === i;
-      const discardRisk = risks[i];
+      const signalled = game.useSignal && p === b.p && ctx.lastSignal === i &&
+        (!own || own.own[i].some((weight, card) => weight > 0 && playable(b, card)));
+      const discardRisk = own?.risk[i];
       const critical = hidden
         ? (discardRisk?.prob ?? 0) >= 1 - 1e-10
         : stock.loss[c] > 0;
-      const ready = allowed.every((id) => playable(b, id));
+      const ready = own
+        ? own.own[i].every((weight, card) => weight === 0 || playable(b, card))
+        : allowed.every((id) => playable(b, id));
       const spent = allowed.every((id) => rank(id) <= b.t[suit(id)]);
       const playSecond = game.useSignal && ctx.relayTail === i &&
         p === (b.p + 1) % game.players;
@@ -182,15 +185,15 @@ export function cardRow(
         ? 'type="button" data-click="select-card" data-seat="' + p + '" data-slot="' + i +
           '" aria-pressed="' + selected + '"'
         : 'role="group"';
-      const tip = "Possible cards: " + allowed.map(name).join(", ") + ".";
+      const flags = [age === "newest" ? "New" : "", critical ? "Last copy" : ""]
+        .filter(Boolean).map((label) => '<span class="card-flag">' + label + "</span>").join("");
       const faceColour = col === null ? "" : "<span>" + pip(col) + suits[col] + "</span>";
       return "<" + tag + ' id="' + id + '" class="slot ' +
         (selected ? "pick " : "") + (preview ? "marked" : "") +
-        '" ' + control + ' aria-label="' + description + '" title="' + tip +
+        '" ' + control + ' aria-label="' + description +
         '"><span class="face" data-tone="' + shade(col, num) + '"><small>#' +
-        (i + 1) + (age === "newest" ? " · Newest" : "") +
-        (critical ? " · Last copy" : "") + "</small><b>" + num + "</b>" +
-        faceColour + "</span>" +
+        (i + 1) + "</small><b>" + num + "</b>" + faceColour + "</span>" +
+        flags +
         (info ? '<span class="knowledge">' + info + "</span>" : "") +
         "</" + tag + ">";
     }).join("") + "</div>";
@@ -200,7 +203,7 @@ export function cardRow(
       ? "<details><summary>Exact possibilities</summary><ul>" + exactSets.join("") + "</ul></details>"
       : "");
 }
-export function dealGuide(b: GameState, ctx: CardContext) {
+export function dealGuide(b: GameState, ctx: CardContext, rows: RatingRow[]) {
   const n = b.h.length,
     size = n < 4 ? 5 : 4,
     order = b.h.map((_, i) => who(i)).join(" → "),
@@ -212,9 +215,8 @@ export function dealGuide(b: GameState, ctx: CardContext) {
     " in the starting deck.<br>" + order +
     ". Each player gets one final turn after the last draw.</p><p>" +
     (next.length ? "Stacks need " + next.join(", ") : "All stacks complete") + ".</p>";
-  const known = ctx.possible[b.p].flatMap((list, i) =>
-    list.every((c) => playable(b, c)) ? [i + 1] : []
-  );
+  const known = rows.filter((r) => r.a[0] === "play" && r.certainPlay)
+    .map((r) => r.a[1] + 1);
   const playableHands = b.h.flatMap((h, p) =>
     p === b.p ? [] : [
       who(p) + " · " +
@@ -228,7 +230,7 @@ export function dealGuide(b: GameState, ctx: CardContext) {
     " · known plays</b><br>" +
     (known.length
       ? "Ready slots: " + known.join(", ") + "."
-      : "None certain from the clues.") +
+      : "None certain from the clues and visible cards.") +
     "</p>";
   if (game.rules.coded) {
     const plan = sharedPlan(b, clueMasks(ctx.possible)),

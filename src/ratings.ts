@@ -310,10 +310,8 @@ export function pairedRatings(
         const n = results[i].length;
         r[key] = results[i].reduce((a, b) => a + b, 0) / n;
         r[`${key}Perfect`] = results[i].filter((v) => v === 25).length / n;
-        if (exactEnd) {
-          r[`${key}Exact`] = true;
-          r[`${key}Orders`] = n;
-        }
+        r[`${key}Orders`] = n;
+        if (exactEnd) r[`${key}Exact`] = true;
       });
     }
     const actual = { h: game.s.h, d: game.s.d.slice().reverse() };
@@ -449,6 +447,14 @@ export function evaluateView(
   game.s.h.forEach((hand, p) => {
     if (p !== game.s.p) hand.forEach((c) => pool[c]--);
   });
+  // A clue giver and recipient can both see the other hands. Neither can
+  // use the giver's hidden cards to explain what the recipient should know.
+  const commonPools = game.s.h.map((hand, seat) => {
+    if (seat === game.s.p) return pool;
+    const common = pool.slice();
+    for (const card of hand) common[card]++;
+    return common;
+  });
   const model = distribution(game.possible[game.s.p], pool),
     own = model.prob,
     priors = new Map<number, Distribution>();
@@ -508,7 +514,7 @@ export function evaluateView(
       }
     } else {
       if (!priors.has(p)) {
-        priors.set(p, distribution(game.possible[p], publicPool));
+        priors.set(p, distribution(game.possible[p], commonPools[p]));
       }
       const prior = priors.get(p)!, property = type === "rank" ? rank : suit;
       const allowed = game.possible[p].map((list, i) =>
@@ -516,7 +522,7 @@ export function evaluateView(
           (property(c) === x) === (property(game.s.h[p][i]) === x)
         )
       );
-      const after = distribution(allowed, publicPool);
+      const after = distribution(allowed, commonPools[p]);
       const bits = Math.log2(prior.total / after.total);
       const certainty = (d: Distribution) =>
         d.prob.filter((row) => chance(row, fits) > 1 - 1e-10).length;

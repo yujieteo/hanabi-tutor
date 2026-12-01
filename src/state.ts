@@ -92,7 +92,7 @@ export const game = {
   ended: false,
   possible: [] as Knowledge,
   discards: [] as number[],
-  pending: null as { a: Move; advice: Advice; row: RatingRow } | null,
+  pending: null as { a: Move; advice: Advice | null; row: RatingRow } | null,
   players: 3,
   local: false,
   curtain: false,
