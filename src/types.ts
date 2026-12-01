@@ -52,6 +52,9 @@ export type RatingRow =
     usefulClue: boolean;
     playSignal: boolean;
     certainPlay: boolean;
+    playOdds?: number;
+    signalPlayOdds?: number;
+    literalPlayOdds?: number;
     expectedLoss: number;
     literalDetail?: string;
     error?: boolean;

@@ -146,8 +146,7 @@ export function drawBudget(b: GameState, gone: number[]) {
   const budget = slack >= 0
     ? "For " + target + "/25, at most " + slack + " more discards or missed plays."
     : "The remaining turns cap the score at " + (target + slack) + "/25.";
-  return "<details><summary>Remaining turns</summary><p>" + budget +
-    " Clues preserve the deck until the final round.</p></details>";
+  return "<p>" + budget + " Clues preserve the deck until the final round.</p>";
 
 }
 export function scoreBreakdown() {
@@ -209,9 +208,108 @@ export function scoreBreakdown() {
       : "") +
     "</section>";
 }
+/** Pre-move evidence only. Safe to show before the player commits. */
+export function selectionHint(row: RatingRow, key: RatingKey): string {
+  if (row[`${key}Rank`] === 1) return "";
+  const restriction = row[`${key}Restriction`];
+  if (restriction) return restriction;
+  if (!row[`${key}Rated`] || !row[`${key}Rank`] ||
+    row[`${key}Close`]) return "";
+  if (row.a[0] === "discard") {
+    return row.expectedLoss > 0
+      ? "Check the discard pile. Could this be a last copy?"
+      : "Could this spare card score before time runs out?";
+  }
+  if (row.a[0] === "play") {
+    return row.certainPlay
+      ? "Could a clue set up two scoring turns?"
+      : "Check which possible cards fit a stack.";
+  }
+  return "Can your teammate use this clue on their next turn?";
+}
+
+function percentChance(p: number): string {
+  if (p === 0 || p === 1) return (100 * p) + "%";
+  if (p < .001) return "<0.1%";
+  if (p > .999) return ">99.9%";
+  return Number((100 * p).toFixed(1)) + "%";
+}
+
+/** Odds from the actor's information at decision time, never from the actual draw. */
+export function oddsText(
+  row: RatingRow,
+  key: RatingKey,
+): string {
+  let text = key === "literal" && row.literalDetail ? row.literalDetail : row.detail;
+  if (row.a[0] === "play") {
+    const odds = key === "literal" ? row.literalPlayOdds ?? row.playOdds : row.playOdds;
+    if (odds !== undefined) {
+      text = percentChance(odds) + " chance to score from your clues and visible cards.";
+    }
+    if (key === "focus" && row.signalPlayOdds !== undefined) {
+      text += " With a truthful play signal: " + percentChance(row.signalPlayOdds) + ".";
+    }
+  }
+  const perfect = row[`${key}Perfect`];
+  if (row[`${key}Rated`] && Number.isFinite(perfect) && row[`${key}Rank`] !== null) {
+    text += " Estimated chance of 25/25: " + percentChance(perfect) + ".";
+  }
+  return text;
+}
+
+function liveReviewSeat(): number {
+  return game.ended ? game.logSeat : game.s.p;
+}
+
+function recentOwnTurn(): number {
+  const seat = liveReviewSeat();
+  return game.log.findLastIndex((entry) => entry.s.p === seat);
+}
+
+function atTimePlace(row: RatingRow, rows: readonly RatingRow[], key: RatingKey): string {
+  const rank = row[`${key}Rank`];
+  if (rank !== null) return "#" + rank + " of " + row[`${key}Count`];
+  const legalRank = 1 + rows.filter((other) => other[key] > row[key]).length;
+  return "#" + legalRank + " of " + rows.length + " legal moves · outside policy";
+}
+
+/** The live inspector exposes the chosen move's numbers only. The winning
+ * alternatives and actual card faces belong in the end-of-game review. */
+function committedInspector(turn: number): string {
+  const entry = game.log[turn];
+  if (!entry || entry.s.p !== liveReviewSeat() || entry.s.p >= game.humanCount) return "";
+  const row = entry.rows.find((candidate) => candidate.a.join() === entry.a.join());
+  if (!row) return "";
+  const key = entry.context.useSignal ? "focus" : "literal";
+  const rated = row[`${key}Rated`];
+  let ranks = '<p role="status">' + (row.error ? "Ranks unavailable for this turn." : "Calculating ranks…") + '</p>';
+  if (rated) {
+    const hindsight = row[`${key}DealRank`];
+    ranks = '<dl class="move-ranks"><dt>At the time</dt><dd>' +
+      atTimePlace(row, entry.rows, key) +
+      '</dd><dt>In hindsight</dt><dd>' +
+      (hindsight === null ? "Outside agreement" : "#" + hindsight + " of " + row[`${key}DealCount`]) +
+      '</dd></dl>';
+  }
+  return '<details class="move-inspector" id="move-inspector-' + turn +
+    '"><summary data-click="inspect-odds" data-turn="' + turn +
+    '">Odds and rankings · turn ' + (turn + 1) + '</summary><p>' + oddsText(row, key) +
+    '</p>' + ranks + '</details>';
+}
+
+export function latestMoveInspector(): string {
+  if (game.ended || game.curtain || game.s.p >= game.humanCount) return "";
+  const turn = recentOwnTurn();
+  if (turn < 0) return "";
+  const entry = game.log[turn];
+  return '<section class="panel last-own-move"><b>Your last move</b> · ' +
+    label(entry.s, entry.a, false) + committedInspector(turn) + '</section>';
+}
+
 export function moveLog() {
-  const seat = game.local && !game.ended ? game.s.p : game.logSeat;
-  return '<section class="panel"><h2>Play log</h2><div class="buttons">' +
+  const seat = liveReviewSeat();
+  const latest = recentOwnTurn();
+  return (game.ended ? '<section class="panel"><h2>Play log</h2>' : "<div>") + '<div class="buttons">' +
     (game.ended && game.humanCount > 1
       ? '<label>Highlight <select data-change="highlight-player">' +
         Array.from(
@@ -235,12 +333,12 @@ export function moveLog() {
           ? '<b class="mine">' +
             (game.humanCount > 1 ? who(seat) + "’s move" : "Your move") + "</b>"
           : "") +
-        describe(v) + eventMarker(v) + (game.ended
+        describe(v) + eventMarker(v) + (mine && (i !== latest || game.ended) ? committedInspector(i) : "") + (game.ended
           ? ' <button class="reviewlink" data-click="jump-turn" data-turn="' +
             i + '">Review turn ' + (i + 1) + "</button>"
           : "") +
         "</div></li>";
-    }).reverse().join("") + "</ol></section>";
+    }).reverse().join("") + "</ol>" + (game.ended ? "</section>" : "</div>");
 }
 export function copyEvent(v: LogEntry) {
   const [type, i] = v.a, b = v.s, c = b.h[b.p][i];
@@ -321,7 +419,7 @@ export function pileView(
     (lines.length
       ? "<table><tr><th>Card</th><th>Out</th><th>Status</th></tr>" +
         lines.join("") + "</table>"
-      : "<p>Discard pile empty.</p>") +
+      : "") +
     "</details>";
 }
 export function describe(v: LogEntry) {
@@ -424,7 +522,7 @@ export function finalTurnGap(r: RatingRow, key: RatingKey) {
 }
 export function rankPair(
   r: RatingRow,
-  count: number,
+  rows: readonly RatingRow[],
   replay: boolean,
   key: RatingKey,
 ) {
@@ -435,11 +533,7 @@ export function rankPair(
   return finalTurnGap(r, key) + '<div class="ratings">' +
     box(
       "At the time",
-      rated
-        ? (r[`${key}Rank`]
-          ? "#" + r[`${key}Rank`] + " of " + r[`${key}Count`]
-          : "Outside table policy")
-        : "…",
+      rated ? atTimePlace(r, rows, key) : "…",
       rated ? r[key].toFixed(2) + " expected points" : "Calculating",
     ) +
     box(
@@ -449,7 +543,7 @@ export function rankPair(
         : "—",
       replay
         ? (rated ? r[`${key}Deal`] + " points on this deal" : "Calculating")
-        : "Shown in review",
+        : "After you confirm",
     ) + "</div>" +
     (r.error
       ? "<p>Ranks unavailable for this turn.</p>"

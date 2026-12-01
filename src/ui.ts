@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { initEngine } from "./engine.js";
-import type { Advice, GameState, Move, RatingRow, Snapshot } from "./types.js";
+import type {
+  Advice,
+  GameState,
+  LogEntry,
+  Move,
+  RatingRow,
+  Snapshot,
+} from "./types.js";
 import {
   act,
   botSeat,
@@ -39,11 +46,14 @@ import {
   describe,
   drawBudget,
   eventMarker,
+  latestMoveInspector,
   moveLog,
+  oddsText,
   pileView,
   rankPair,
   reviewLessons,
   scoreBreakdown,
+  selectionHint,
 } from "./review.js";
 import {
   cardRow,
@@ -61,6 +71,10 @@ function advance() {
   if (!botSeat(game.s.p)) {
     game.curtain = game.local;
     render();
+    if (game.curtain) {
+      document.querySelector<HTMLButtonElement>('[data-click="show-table"]')
+        ?.focus();
+    } else document.getElementById("your-move")?.focus();
     return;
   }
   render();
@@ -87,6 +101,8 @@ function setReview(i: number) {
   document.getElementById("decision")?.focus();
 }
 function turn(a: Move, advice: Advice | null = null) {
+  actionChoice = null;
+  previewOrigin = "";
   game.pending = null;
   game.clueChoice = null;
   game.clueSeat = null;
@@ -319,6 +335,7 @@ function coach(a: Move): Advice {
   ];
 }
 function autoPick() {
+  rememberPreviewOrigin();
   if (
     game.autoPicking || game.pending || game.ended || botSeat(game.s.p) ||
     game.curtain
@@ -362,6 +379,7 @@ function autoPick() {
   });
 }
 function propose(a: Move, advice: Advice = coach(a)): void {
+  rememberPreviewOrigin();
   const { rows } = evaluate();
   const row = rows.find((candidate) => candidate.a.join() === a.join());
   if (!row) {
@@ -410,13 +428,7 @@ function strategyPanel(): string {
     : game.strategyMode === "algorithm"
     ? "Direct play clues guide the next player. The computer compares the expected score of each move."
     : "Clues follow the agreements in Table settings.";
-  const suggest = game.pending || game.autoPicking
-    ? ""
-    : '<button class="btn primary" data-click="' +
-      (game.rules.human ? "human-move" : "score-move") +
-      '">Suggest a move</button>';
-  return '<section class="panel"><h2>' + title + "</h2><p>" + rule + "</p>" +
-    suggest + "</section>";
+  return "<p><strong>" + title + "</strong> · " + rule + "</p>";
 }
 function strategyOptions(): string {
   const locked = game.log.length > 0 || game.ended;
@@ -432,7 +444,10 @@ function strategyOptions(): string {
     ).join("") +
     "</select></label>";
   return '<details class="panel" id="strategy-options"><summary>Table settings</summary>' +
-    selector +
+    selector + strategyPanel() +
+    (game.rules.human && !game.ended && !game.pending
+      ? '<button id="compare-score" class="btn" data-click="score-move">Compare by score</button>'
+      : "") +
     (locked ? "<p>Choose a strategy before the first move.</p>" : "") +
     guidelines() + tableSettings() + "</details>";
 }
@@ -500,88 +515,216 @@ function selectClue(p: number) {
   game.clueChoice = null;
   render();
 }
-function actions(b: GameState) {
-  if (game.autoPicking) {
-    return '<section id="your-move" class="panel" role="status"><h2>Comparing moves…</h2></section>';
-  }
-  if (game.pending) {
-    const key = game.useSignal ? "focus" : "literal", row = game.pending.row;
-    const rank = row[`${key}Rank`],
-      assessment = row[`${key}Rated`]
-        ? (rank
-          ? "Estimated rank " + rank + " of " + row[`${key}Count`]
-          : "Outside the table agreement")
-        : "Calculating move ranks";
-    const warning =
-      row[`${key}Rated`] && (!rank || rank > 1 && !row[`${key}Close`])
-        ? "<p><strong>" + (!rank
-          ? "This move breaks the table agreement."
-          : "Another move has a higher estimated score.") +
-          "</strong></p>"
-        : "";
-    return '<section class="panel coaching" id="coaching" tabindex="-1" aria-labelledby="coaching-title"><small>' +
-      game.pending.advice[0] + '</small><h2 id="coaching-title">' +
-      label(b, game.pending.a, false) + "</h2><p>" + game.pending.advice[1] +
-      "</p>" +
-      warning +
-      '<div class="buttons"><button class="btn primary" data-click="confirm-move">Confirm move</button><button class="btn" data-click="cancel-preview">Go back</button></div>' +
-      "<details><summary>" + assessment + " · scoring details</summary>" +
-      rankPair(row, evaluate().rows.length, false, key) + "<p>" + row.detail +
-      "</p></details></section>";
-  }
-  if (game.clueSeat === null || game.clueSeat === b.p) {
-    game.clueSeat = (b.p + 1) % game.players;
-  }
+type ActionChoice = "play" | "clue" | "discard";
+let actionChoice: ActionChoice | null = null;
+let previewOrigin = "";
+let historyWorker: Worker | null = null;
+let historyEntry: LogEntry | null = null;
+
+function stopHistoryRatings(): void {
+  historyWorker?.terminate();
+  historyWorker = null;
+  historyEntry = null;
+}
+
+function loadHistoryOdds(entry: LogEntry): void {
+  if (
+    entry.rows[0].focusRated || entry.rows[0].error || historyEntry === entry
+  ) return;
+  stopHistoryRatings();
+  const current = new Worker(new URL("./worker.js", import.meta.url), {
+    type: "module",
+  });
+  historyEntry = entry;
+  historyWorker = current;
+  current.onmessage = ({ data }: MessageEvent<RatingRow[]>) => {
+    if (historyWorker !== current) return;
+    data.forEach((row, i) => Object.assign(entry.rows[i], row));
+    stopHistoryRatings();
+    render();
+  };
+  current.onerror = () => {
+    if (historyWorker !== current) return;
+    entry.rows.forEach((row) => {
+      row.error = true;
+    });
+    stopHistoryRatings();
+    render();
+  };
+  current.postMessage(entry.context);
+}
+
+function rememberPreviewOrigin(): void {
+  const active = document.activeElement;
+  previewOrigin = active instanceof HTMLElement ? active.id : "";
+}
+function backFromPreview(): void {
+  game.pending = null;
+  game.clueChoice = null;
+  render();
+  const target = document.getElementById(previewOrigin) ||
+    document.getElementById("your-move");
+  target?.focus();
+}
+function chooseAction(choice: ActionChoice): void {
+  actionChoice = choice;
+  game.sel = null;
+  game.clueChoice = null;
+  render();
+  document.getElementById("target-heading")?.focus({ preventScroll: true });
+}
+
+function slotTargets(b: GameState, kind: "play" | "discard"): string {
+  const cards = game.possible[b.p];
+  const title = kind === "play" ? "Card to play" : "Card to discard";
+  const choices = cards.map((allowed, i) => {
+    const colours = [...new Set(allowed.map(suit))],
+      ranks = [...new Set(allowed.map(rank))].sort();
+    const colour = colours.length === 1 ? colours[0] : null;
+    const number = ranks.length === 1 ? ranks[0] : "?";
+    const knownColour = colour !== null
+      ? suits[colour]
+      : colours.length === 5
+      ? "Any colour"
+      : colours.map((c) => suits[c][0]).join("/");
+    const knownRank = ranks.length === 5 ? "1–5" : ranks.join("/");
+    const age = i === cards.length - 1 ? "Newest" : i === 0 ? "Oldest" : "";
+    const label = "Preview " + kind + " from slot " + (i + 1) +
+      (age ? ", " + age : "") + ". " +
+      (colours.length === 5
+        ? "Any colour"
+        : colours.map((c) => suits[c]).join(" or ")) +
+      ". Rank " + knownRank + ".";
+    return '<button type="button" class="slot target-slot" id="target-slot-' +
+      i + '" data-click="target-slot" data-slot="' + i + '" aria-label="' +
+      label + '">' +
+      '<span class="face" data-tone="' + shade(colour, number) +
+      '"><small>Slot ' + (i + 1) + "</small><b>" + number + "</b></span>" +
+      '<span class="knowledge">' + knownColour + " · " + knownRank + "</span>" +
+      (age ? "<small>" + age + "</small>" : "") + "</button>";
+  }).join("");
+  return '<h3 id="target-heading" tabindex="-1">' + title +
+    '</h3><div class="target-hand" role="group" aria-labelledby="target-heading">' +
+    choices + "</div>";
+}
+
+function clueTargets(b: GameState): string {
   const plan = game.rules.coded ? livePlan() : null;
-  if (plan) {
-    game.clueSeat = plan.recipient;
-  }
-  const seat = game.clueSeat;
-  const candidates = moves(b).filter((a) =>
+  const seat = plan?.recipient ??
+    (game.clueSeat !== null && game.clueSeat !== b.p
+      ? game.clueSeat
+      : (b.p + 1) % b.h.length);
+  game.clueSeat = seat;
+  const options = b.h.map((_, i) =>
+    i === b.p
+      ? ""
+      : '<option value="' + i + '" ' + (i === seat ? "selected" : "") + ">" +
+        who(i) + "</option>"
+  ).join("");
+  const recipient =
+    '<label>Teammate <select id="clue-recipient" data-change="choose-recipient" ' +
+    (plan ? "disabled" : "") + ">" + options + "</select></label>";
+  const cards = b.h[seat].map((c, i) =>
+    '<span class="face" data-tone="' + shade(suit(c), rank(c)) + '"><small>#' +
+    (i + 1) + "</small> " + suits[suit(c)] + " " + rank(c) + "</span>"
+  ).join(" ");
+  const choices = moves(b).filter((a) =>
     a.length === 3 && a[2] === seat && (!plan || matchesCode(a, plan))
   );
-  const slot = game.sel === null ? "" : " slot " + (game.sel + 1);
-  const cardActions = "<h3>Play or discard</h3><p>" +
-    (game.sel === null
-      ? "Choose a card from your hand."
-      : "Selected slot " + (game.sel + 1) + ".") +
-    (b.k === 8 ? " Clue tokens are full." : "") +
-    "</p>" +
-    '<div class="buttons"><button class="btn" ' +
-    (game.sel === null ? "disabled" : "") + ' data-click="play-card">Play' +
-    slot + '</button><button class="btn" ' +
-    (game.sel === null || b.k === 8 ? "disabled" : "") +
-    ' data-click="discard-card">Discard' + slot + "</button></div>";
-  let clues = "<h3>Give a clue</h3>";
-  if (!b.k) {
-    clues += "<p>No clues left.</p>";
-  } else {
-    const chooser = '<label>Teammate <select id="clue-recipient" ' +
-      (plan ? "disabled " : "") + 'data-change="choose-recipient">' +
-      b.h.map((_, p) =>
-        p === b.p ? "" : '<option value="' + p + '" ' +
-          (p === game.clueSeat ? "selected" : "") + ">" + who(p) + "</option>"
-      ).join("") + "</select></label>";
-    const choices = candidates.map((a) => {
-      const type = a[0], value = type === "rank" ? a[1] : suits[a[1]];
-      return '<button class="chip" aria-label="Preview ' +
-        (type === "rank" ? "rank " : "colour ") + value + " clue for " +
-        who(seat) + '" data-click="choose-clue" data-type="' + type +
-        '" data-value="' + a[1] + '" data-recipient="' + a[2] + '">' + value +
-        "</button>";
+  function values(type: "rank" | "color", title: string): string {
+    const matches = choices.filter((a) => a[0] === type);
+    if (!matches.length) return "";
+    const controls = matches.map(([, v]) => {
+      const value = type === "rank" ? v : suits[v];
+      const touched = b.h[seat].flatMap((c, i) =>
+        (type === "rank" ? rank(c) : suit(c)) === v ? [i + 1] : []
+      );
+      const description = "Preview " + (type === "rank" ? "rank " : "colour ") +
+        value + " clue for " + who(seat) + ". Touches " +
+        (touched.length === 1 ? "slot " : "slots ") + touched.join(", ") + ".";
+      return '<button class="chip" id="target-clue-' + type + "-" + v +
+        '" data-click="choose-clue" data-type="' + type + '" data-value="' + v +
+        '" data-recipient="' + seat + '" aria-label="' + description + '">' +
+        value + "</button>";
     }).join("");
-    clues += chooser + '<div class="buttons">' + choices + "</div>";
+    return '<div class="clue-values" role="group" aria-label="' + title +
+      '"><small>' + title + "</small>" + controls + "</div>";
   }
-  const compare = game.rules.human
-    ? '<details><summary>Computer suggestion</summary><button class="btn" data-click="score-move">Compare by score</button></details>'
+  return '<h3 id="target-heading" tabindex="-1">Clue to give</h3><div class="clue-targets">' +
+    recipient +
+    '<div class="clue-hand" role="group" aria-label="' + who(seat) +
+    '’s cards, oldest to newest">' + cards + "</div>" +
+    values("color", "Colour") + values("rank", "Number") + "</div>";
+}
+
+function actions(b: GameState): string {
+  if (game.autoPicking) {
+    return '<section id="your-move" class="panel move-picker" role="status"><h2>Finding a move…</h2></section>';
+  }
+  if (game.pending) {
+    const row = game.pending.row, key = game.useSignal ? "focus" : "literal";
+    const hint = selectionHint(row, key);
+    const odds = oddsText(row, key);
+    const why = game.pending.advice[0] === "Human suggestion" ||
+        game.pending.advice[0] === "Computer suggestion"
+      ? "<p><b>Why this move</b> · " + game.pending.advice[1] + "</p>"
+      : "";
+    const selected = game.pending.a;
+    const recipient = selected.length === 3 ? selected[2] : null;
+    const matched = recipient === null
+      ? ""
+      : b.h[recipient].flatMap((c, i) =>
+        (selected[0] === "rank" ? rank(c) : suit(c)) === selected[1]
+          ? [i + 1]
+          : []
+      ).join(", ");
+    return '<section class="panel coaching" id="coaching" tabindex="-1" aria-labelledby="coaching-title"><h2 id="coaching-title">' +
+      label(b, selected, false) + "</h2>" +
+      (matched
+        ? "<small>Touches " + (matched.includes(",") ? "slots " : "slot ") +
+          matched + "</small>"
+        : "") +
+      (hint ? '<p class="move-hint" role="status">' + hint + "</p>" : "") +
+      '<div class="buttons move-preview-actions"><button class="btn primary" data-click="confirm-move">Confirm move</button><button class="btn" data-click="cancel-preview">Go back</button></div>' +
+      '<details class="move-odds"><summary>Odds and rankings</summary><p>' +
+      odds + "</p>" + why +
+      rankPair(row, evaluate().rows, false, key) +
+      "</details></section>";
+  }
+  const option = (
+    type: ActionChoice,
+    title: string,
+    disabled: boolean,
+    why: string,
+  ) => {
+    const id = "action-" + type,
+      explain = disabled ? ' aria-describedby="' + id + '-reason"' : "";
+    return '<button class="btn" type="button" id="' + id +
+      '" data-click="choose-action" data-type="' + type + '" aria-pressed="' +
+      (actionChoice === type) + '" aria-controls="move-targets" ' +
+      (disabled ? "disabled" : "") + explain + ">" + title + "</button>" +
+      (disabled ? '<small id="' + id + '-reason">' + why + "</small>" : "");
+  };
+  const targets = actionChoice === "clue" && b.k
+    ? clueTargets(b)
+    : actionChoice === "play" || (actionChoice === "discard" && b.k < 8)
+    ? slotTargets(b, actionChoice)
     : "";
-  return '<section id="your-move" class="panel" tabindex="-1" aria-labelledby="your-move-title"><h2 id="your-move-title">Your move</h2>' +
-    cardActions + clues + compare +
+  return '<section id="your-move" class="panel move-picker" tabindex="-1" aria-labelledby="your-move-title"><h2 id="your-move-title">Your move</h2>' +
+    '<div class="buttons move-types" role="group" aria-label="Choose an action">' +
+    option("play", "Play", false, "") +
+    option("clue", "Clue", !b.k, "No clues left.") +
+    option("discard", "Discard", b.k === 8, "Clues are full.") + "</div>" +
+    '<div id="move-targets" class="move-targets">' + targets + "</div>" +
+    '<div class="move-help"><button id="suggest-move" class="btn" data-click="' +
+    (game.rules.human ? "human-move" : "score-move") +
+    '">Suggest a move</button></div>' +
     (game.pickError
-      ? '<p role="alert">Scores are unavailable. Try again or choose a move.</p>'
+      ? '<p role="alert">Scores are unavailable. Choose a move or try again.</p>'
       : "") +
     "</section>";
 }
+
 function tableSettings() {
   const botCount = game.players - game.humanCount,
     people = game.humanCount + " human" + (game.humanCount === 1 ? "" : "s") +
@@ -658,10 +801,18 @@ function render() {
   }
   const key = (game.reviewAgreement ?? game.useSignal) ? "focus" : "literal";
   const turnNo = e ? (game.review ?? 0) + 1 : game.log.length + 1;
-  let html = strategyPanel() +
-    '<div class="stats toolbar"><b>Turn ' + turnNo + " · " +
-    (game.ended ? "Review" : who(view)) + "</b><span>" + score(b) +
-    "/25 points　 " + b.k + " clues　 " + b.f + " fuses</span></div>";
+  const turnOwner = game.ended
+    ? "Review"
+    : who(view) === "You"
+    ? "Your turn"
+    : who(view) + "’s turn";
+  let html = '<header class="stats toolbar turn-bar"><b id="turn-owner">' +
+    turnOwner + " · Turn " + turnNo + "</b><span>" + score(b) +
+    "/25 points · " + b.k + " clues · " + b.f + " fuses</span></header>";
+  if (!game.ended) {
+    html += actions(b) +
+      (!game.pending && !game.autoPicking ? latestMoveInspector() : "");
+  }
   if (game.ended) {
     html += scoreBreakdown();
   }
@@ -684,7 +835,7 @@ function render() {
     (game.ended ? "" : "<details><summary>Remaining turns</summary>" +
       drawBudget(b, ctx.discards) + "</details>") +
     pileView(b, ctx, e ? (game.review ?? 0) : game.log.length) +
-    '</aside><div class="hands"><h2>Hands</h2><p class="caption">Clues appear below each card.</p>';
+    '</aside><div class="hands"><h2>Hands</h2>';
   for (const p of [...b.h.keys()].filter((p) => p !== view).concat(view)) {
     const title = who(p) === "You" ? "Your hand" : who(p);
     const role = botSeat(p) ? " <small>Bot</small>" : "";
@@ -698,7 +849,7 @@ function render() {
       eventMarker(game.log[game.log.length - 1]) + "</div>";
   }
   if (!game.ended) {
-    html += actions(b) + discardGuide();
+    html += discardGuide();
   }
   if (e) {
     if (!e.rows[0].error) {
@@ -715,7 +866,7 @@ function render() {
       (key === "focus" ? "selected" : "") +
       ">Agreed guidelines</option></select></label>" + (row[`${key}Rated`]
         ? reviewLessons(e, row, key)
-        : rankPair(row, e.rows.length, true, key)) +
+        : rankPair(row, e.rows, true, key)) +
       "<p>" + (key === "literal" && row.literalDetail
         ? row.literalDetail
         : row.detail) +
@@ -746,7 +897,11 @@ function render() {
       '<button class="btn" data-click="finish">End game and review</button>';
   }
   if (game.log.length) {
-    html += moveLog();
+    html += game.ended
+      ? moveLog()
+      : '<details class="panel history-panel"><summary>Play log · ' +
+        game.log.length + (game.log.length === 1 ? " turn" : " turns") +
+        "</summary>" + moveLog() + "</details>";
   }
   html += dealGuide(b, ctx) + strategyOptions() +
     '<details class="panel"><summary>Rules and scoring</summary><p>Build all five colours from 1 to 5. See everyone’s hand except your own. Each turn, play a card, give a clue, or discard to recover a clue. A third missed play ends the game with zero points.</p><p>New cards enter on the right. After the last draw, everyone gets one more turn.</p><p>Card shades run from light (1) to dark (5).</p>' +
@@ -813,6 +968,9 @@ function selectElement(id: string): HTMLSelectElement {
   return element;
 }
 function newGame(): void {
+  stopHistoryRatings();
+  actionChoice = null;
+  previewOrigin = "";
   stopRatings();
   clearReviewSearch();
   resetDeal();
@@ -829,10 +987,24 @@ function connectControls(): void {
         game.botLevel = el.value as keyof typeof levels;
       }
     },
-    "cancel-preview"() {
-      game.pending = null;
-      render();
-      document.getElementById("your-move")?.focus();
+    "cancel-preview": backFromPreview,
+    "choose-action"(el) {
+      const type = el.dataset.type;
+      if (type === "play" || type === "discard" || type === "clue") {
+        chooseAction(type);
+      }
+    },
+    "target-slot"(el) {
+      if (actionChoice !== "play" && actionChoice !== "discard") return;
+      const slot = Number(el.dataset.slot);
+      game.sel = slot;
+      propose([actionChoice, slot]);
+    },
+    "inspect-odds"(el) {
+      const index = Number(el.dataset.turn), entry = game.log[index];
+      if (!entry || el.closest("details")?.open) return;
+      if (!game.ended && entry.s.p !== game.s.p) return;
+      loadHistoryOdds(entry);
     },
     "change-strategy"(el) {
       if (!(el instanceof HTMLSelectElement)) {
@@ -925,13 +1097,17 @@ function connectControls(): void {
       }
     },
     "select-card"(el) {
-      game.sel = Number(el.dataset.slot);
-      render();
-      document.getElementById(el.id)?.focus({ preventScroll: true });
+      const slot = Number(el.dataset.slot);
+      if (actionChoice !== "play" && actionChoice !== "discard") {
+        actionChoice = "play";
+      }
+      game.sel = slot;
+      propose([actionChoice, slot]);
     },
     "show-table"() {
       game.curtain = false;
       render();
+      document.getElementById("your-move")?.focus();
     },
     "table-rule"(el) {
       if (el instanceof HTMLInputElement) {
@@ -939,6 +1115,12 @@ function connectControls(): void {
       }
     },
   };
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && game.pending) {
+      event.preventDefault();
+      backFromPreview();
+    }
+  });
   for (const kind of ["click", "change"] as const) {
     document.addEventListener(kind, (event) => {
       if (!(event.target instanceof Element)) {

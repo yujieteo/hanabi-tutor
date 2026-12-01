@@ -10,18 +10,18 @@
   <script type="module" src="./ui.js"></script>
 </head>
 <body>
-  <header>
-    <h1>Hanabi Tutor</h1>
-    <a href="#app">Skip to game</a>
-  </header>
+  <a class="skip-game" href="#app">Skip to game</a>
+  <header><h1>Hanabi Tutor</h1></header>
   <main>
     <div id="app" tabindex="-1"><p role="status">Dealing cards…</p></div>
     <noscript>Enable JavaScript to play.</noscript>
   </main>
   <footer>
-    <a href="https://teoyujie.org/essays/hanabi-tutor/">Read the lesson</a> ·
-    <a href="https://github.com/yujieteo/hanabi-tutor">Source code</a> ·
-    <a href="./LICENSE.txt">GPL-3.0</a>
+    <nav aria-label="About Hanabi Tutor">
+      <a href="https://teoyujie.org/essays/hanabi-tutor/">Read the lesson</a>
+      <a href="https://github.com/yujieteo/hanabi-tutor">Source code</a>
+      <a href="./LICENSE.txt">GPL-3.0</a>
+    </nav>
   </footer>
 </body>
 </html>

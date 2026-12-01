@@ -384,6 +384,7 @@ export function evaluate(run = false): Evaluation {
     game.possible = game.literalPossible;
     const literal = evaluateView(run, "literal");
     agreed.rows.forEach((r, i) => {
+      r.literalPlayOdds = literal.rows[i].playOdds;
       r.literalDetail = literal.rows[i].detail;
       Object.assign(
         r,
@@ -567,6 +568,10 @@ export function evaluateView(
       ...unrated,
       usefulClue,
       playSignal,
+      playOdds: type === "play" ? chance(own[x], fits) : undefined,
+      signalPlayOdds: type === "play" && conditional?.total
+        ? chance(conditional.prob[x], fits)
+        : undefined,
       certainPlay: type === "play" && chance(own[x], fits) >= 1 - 1e-10,
       expectedLoss: type === "discard" ? risk[x].mean : 0,
       literalRestriction: policyReason(a, false, own, stock.loss),

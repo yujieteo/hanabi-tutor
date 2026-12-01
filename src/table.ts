@@ -39,8 +39,8 @@ export function discardGuide() {
     (game.s.k === 8
       ? "Clues are full. You cannot discard this turn. "
       : "") +
-    "The remaining cards can still support " + stock.ceiling +
-    '/25. A safe discard keeps those points available.</p><div class="slots">' +
+    "Reachable with the remaining copies: " + stock.ceiling +
+    '/25.</p><div class="slots">' +
     risk.map((v, i) =>
       "<div><small>Slot " + (i + 1) + "</small><b>" + v.text + "</b><small>" +
       (v.max ? "Up to " + v.max + " points lost" : "0 ranks lost") +
@@ -97,10 +97,6 @@ export function cardRow(
   const exactSets: string[] = [];
   const unmarkedHand = ctx.possible[p].every((ids) => ids.length === 25);
   const risks = hidden ? evaluate().risk : [];
-  const riskLabels = risks.map((risk) =>
-    risk.prob === 0 ? "Copy-safe" : (risk.prob * 100).toFixed(1) + "% last-copy risk"
-  );
-  const commonRisk = riskLabels.length > 0 && riskLabels.every((label) => label === riskLabels[0]);
   const row = '<div class="handrow" role="group" aria-label="Cards held by ' +
     who(p) + '">' + b.h[p].map((c, i) => {
       const allowed = ctx.possible[p][i],
@@ -156,7 +152,6 @@ export function cardRow(
           : (col === null ? "Unknown colour" : suits[col]) + ", rank " +
             (num === "?" ? "unknown" : num))
         : name(c);
-      const riskText = riskLabels[i] ?? "";
       const knowledgeText = (cols.length === 5
         ? "any colour"
         : cols.map((v) =>
@@ -170,7 +165,6 @@ export function cardRow(
         correlated ? "See exact possibilities below this hand" : "",
         ...status,
         critical ? "Last copy" : "",
-        riskText,
         preview ? "Touched by the selected clue" : "",
       ].filter(Boolean).join(". ");
       const control = tag === "button"
@@ -187,13 +181,9 @@ export function cardRow(
         (critical ? " · Last copy" : "") + "</small><b>" + num + "</b>" +
         faceColour + "</span>" +
         (info ? '<span class="knowledge">' + info + "</span>" : "") +
-        (hidden && !commonRisk ? '<small class="slotrisk">' + riskText + "</small>" : "") +
         "</" + tag + ">";
     }).join("") + "</div>";
-  const handNote = [
-    unmarkedHand ? "No clues on these cards" : "",
-    commonRisk ? (riskLabels[0] === "Copy-safe" ? "All slots copy-safe" : riskLabels[0] + " in each slot") : "",
-  ].filter(Boolean).join(" · ");
+  const handNote = !hidden && unmarkedHand ? "No clues yet" : "";
   return row + (handNote ? '<p class="caption">' + handNote + "</p>" : "") +
     (exactSets.length
       ? "<details><summary>Exact possibilities</summary><ul>" + exactSets.join("") + "</ul></details>"
