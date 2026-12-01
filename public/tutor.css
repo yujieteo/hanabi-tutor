@@ -24,11 +24,27 @@ button.slot,.chip,.btn:not(.primary),select{border-color:#73756f}
 .knowledge,.slotrisk{font-size:.75rem;line-height:1.35}
 .slotrisk,.knowledge{padding:.25rem}
 .slot:focus-visible,.chip:focus-visible{outline:3px solid #145b99;outline-offset:3px}
-.slot.pick .knowledge{box-shadow:inset 0 -3px #282a26}
+.slot.pick { outline: 3px solid var(--text); outline-offset: 1px; }
+.slot.pick .face b {
+  position: relative;
+  width: max-content;
+  max-width: 75%;
+  margin-inline: auto;
+}
+.slot.pick .face b::after {
+  content: "✓";
+  content: "✓" / "";
+  position: absolute;
+  left: 100%;
+  top: 0;
+  font-size: .48em;
+  line-height: 1;
+}
+button.slot:focus-visible { outline: 3px dashed #145b99; outline-offset: 3px; }
 .slot.marked .face{border:2px dashed currentColor}
 summary,.reviewlink{min-height:44px;padding-block:.6rem}
 @media(max-width:740px){
- .handrow{grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(min(100%,4.4rem),1fr));gap:6px}
+ .handrow{grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(min(100%,3rem),1fr));gap:5px}
  .tablelayout{grid-template-columns:minmax(0,1fr)}
  .felt,.hands,.history li>div{min-width:0}
  .stackgrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,3.8rem),1fr))}
@@ -100,69 +116,56 @@ footer a, .move-help a { display: inline-flex; align-items: center; min-height: 
   outline: 3px solid #145b99;
   outline-offset: 3px;
 }
-:where(#your-move, #move-targets, #coaching, #your-move-title) { scroll-margin-block: 1rem; }
+:where(#your-move, #card-actions-title, #coaching, #your-move-title, .card-first-hands button.slot) { scroll-margin-block: 1rem; }
 .turn-bar { display: flex; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; flex-wrap: wrap; }
 .move-picker, #coaching { max-width: 48rem; }
-.move-types {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: .5rem;
+.card-first-hands button.slot {
+  min-width: 44px;
+  min-height: 56px;
+  scroll-margin-block: 1rem;
+}
+.card-actions {
   margin-block: .75rem;
-  max-width: 28rem;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--text);
+  border-radius: 6px;
+  background: var(--chip);
 }
-.move-types .btn {
-  min-width: 0;
+.card-actions h3 { margin: 0; font-size: 1rem; }
+.card-action-buttons, .move-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+  margin-block: .625rem .125rem;
+}
+.card-action-buttons button, .move-preview-actions button {
+  min-width: 44px;
   min-height: 48px;
-  font-weight: 600;
+  white-space: normal;
   line-height: 1.25;
-  padding-inline: .5rem;
-  overflow-wrap: anywhere;
 }
-.move-types [aria-pressed="true"] {
-  background: var(--text);
-  color: white;
-  border: 2px solid var(--text);
-  text-decoration: underline;
-  text-underline-offset: .2em;
-}
-.move-types .btn:disabled, .move-targets .btn:disabled {
+.card-action-buttons button:disabled {
   opacity: 1;
   color: #66665f;
   background: #eeeee9;
   border-color: #b8b8b1;
   border-style: dashed;
 }
-.move-targets { margin-block: 1rem; min-width: 0; }
-.move-targets h3 { font-size: 1rem; }
-.target-hand, .clue-values, .move-preview-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: stretch; margin-block: .625rem; }
-.target-hand {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.6rem), 1fr));
-  max-width: 32rem;
-}
-.target-hand .target-slot { min-height: 56px; min-width: 44px; }
-.target-hand .face { padding-block: .375rem; }
-.clue-targets select { max-width: 100%; }
 .move-help { margin-top: .75rem; }
-.move-preview-actions .btn, .clue-values .chip { min-width: 44px; min-height: 44px; }
+
 @media (max-width: 430px) {
   .move-picker, #coaching { padding: .875rem; }
-  .move-preview-actions .btn { flex: 1 1 7rem; }
+  .card-action-buttons .btn, .move-preview-actions .btn { flex: 1 1 6rem; }
 }
 @media (forced-colors: active) {
-  .move-types [aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
-  .move-types [aria-pressed]:focus-visible,
+  .card-first-hands .slot.pick { outline: 3px solid Highlight; outline-offset: 1px; }
+  .card-first-hands button.slot:focus-visible,
   :where(button, a, select, summary, input, [tabindex]):focus-visible { outline: 3px dashed Highlight; outline-offset: 3px; }
 }
-.move-types > small { order: 1; grid-column: 1 / -1; }
-.move-targets:empty { display: none; }
-.clue-hand {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 2.9rem), 1fr));
-  max-width: 26rem;
-  gap: .25rem;
-  margin-block: .625rem;
-}
-.clue-hand .face { overflow-wrap: anywhere; }
-.clue-values { align-items: center; }
-.clue-values > small { flex-basis: 3.5rem; font-weight: 600; }
+.card-first-hands .seat { max-width: 39rem; }
+.card-first-hands .seat > h2 { margin-bottom: .45rem; font-size: 1.05rem; }
+.card-first-hands .seat > h2 small { margin-inline-start: .25rem; font-weight: 400; }
+.card-action-buttons [data-click="choose-clue"] small { display: block; margin-top: .125rem; }
+.card-action-buttons > small { flex-basis: 100%; order: 1; }

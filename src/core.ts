@@ -25,8 +25,6 @@ export function start() {
   game.pickError = false;
   game.logSeat = 0;
   game.onlyMine = false;
-  game.clueSeat = null;
-  game.clueChoice = null;
   game.reviewAgreement = null;
   game.round++;
   game.cached = null;
@@ -56,7 +54,6 @@ export function start() {
   game.literalPossible = copy(game.possible);
   game.notes = game.s.h.map((hand) => hand.map(() => [null, null]));
   game.log = [];
-  game.sel = null;
   game.review = null;
   game.ended = false;
   game.curtain = game.local;
