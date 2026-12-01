@@ -1,0 +1,20 @@
+name: Self-host smoke test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the documented server
+        run: docker compose up --build -d
+      - name: Check the page, module worker and native Rust binary
+        run: |
+          curl --fail --retry 10 --retry-connrefused http://localhost:8080/ | grep 'Hanabi Tutor'
+          curl --fail http://localhost:8080/worker.js -o /tmp/hanabi-worker.js
+          curl --fail http://localhost:8080/engine.wasm -o /tmp/hanabi.wasm
+          node -e "WebAssembly.instantiate(require('node:fs').readFileSync('/tmp/hanabi.wasm')).then(({instance})=>require('node:assert/strict').equal(instance.exports.engine_playable(0,0),1))"
+      - if: always()
+        run: docker compose down

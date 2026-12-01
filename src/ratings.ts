@@ -1,0 +1,598 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import {
+  allMask,
+  counts,
+  material,
+  rank,
+  suit,
+  updateKnowledge,
+} from "./cards.js";
+import {
+  clueMasks,
+  completesRelay,
+  conventionSlot,
+  livePlan,
+  matchesCode,
+  mergeShared,
+  relayCue,
+  sharedExplanation,
+  sharedPlan,
+  signalsAfter,
+  validRelay,
+} from "./conventions.js";
+import { moves, next, over, playable, score } from "./engine.js";
+import { chance, distribution, visitOrders } from "./probability.js";
+import { game } from "./state.js";
+import { continuation, fiveSaveSeat, isSaveAction } from "./strategy.js";
+import type {
+  Distribution,
+  Evaluation,
+  GameState,
+  Move,
+  RatingKey,
+  RatingRow,
+  Risk,
+  Simulation,
+} from "./types.js";
+
+export function policyReason(
+  a: Move,
+  signal: boolean,
+  own: number[][],
+  loss: number[],
+  saveSeat = -1,
+  risks: Risk[] | null = null,
+) {
+  const [t, i, p] = a,
+    odds = t === "play" ? chance(own[i], (c) => playable(game.s, c)) : 0;
+  const requested = signal && game.lastSignal !== null &&
+    chance(own[game.lastSignal], (c) => playable(game.s, c)) > 0;
+  if (requested) {
+    return t === "play" && i === game.lastSignal
+      ? ""
+      : "The table agreed to act on the preceding play signal.";
+  }
+  if (signal && game.rules.coded && a.length === 3) {
+    return matchesCode(a, livePlan())
+      ? ""
+      : "The recipient and clue type would encode the wrong group.";
+  }
+  if (signal) {
+    const cue = relayCue(a, game.s);
+    if (cue) {
+      if (!validRelay(cue, game.s)) {
+        return "This relay would ask for two plays that cannot both score in order.";
+      }
+      if (
+        game.rules.fives && saveSeat >= 0 && saveSeat !== cue.first &&
+        saveSeat !== cue.p
+      ) return "Reserve the last clue to protect the five in the later hand.";
+      return "";
+    }
+  }
+  if (signal && !game.rules.coded && game.rules.fives) {
+    const safeFivePlay = t === "play" && odds >= 1 - 1e-10 &&
+      chance(own[i], (c) => rank(c) === 5) >= 1 - 1e-10;
+    if (
+      saveSeat >= 0 && !safeFivePlay &&
+      !(t === "play" && odds >= 1 - 1e-10 &&
+        (game.s.k === 8 || saveSeat !== (game.s.p + 1) % game.players)) &&
+      !isSaveAction(a, game.s, saveSeat)
+    ) {
+      return "A teammate holds an unprotected, reachable five. Save it before another move.";
+    }
+    if (
+      t === "discard" && risks &&
+      risks.some((r) =>
+        r.five + 1e-10 < risks[i].five && r.mean <= risks[i].mean + 1e-10
+      )
+    ) {
+      return "Another slot has lower risk of losing a five and no higher expected loss of reachable points.";
+    }
+    if (
+      t === "discard" && chance(own[i], (c) => rank(c) === 5) >= 1 - 1e-10 &&
+      own[i].some((w, c) => w && loss[c])
+    ) return "This slot is known to be a five that may still score.";
+  }
+  if (t === "play") {
+    if (odds >= 1 - 1e-10) return "";
+    if (game.s.last === 1 && game.s.f > 1 && odds > 0) return "";
+    if (signal && game.rules.risk && game.s.f >= 2 && odds >= .8) return "";
+    return "The clues do not establish a playable card, and the table’s risk rule does not authorize this guess.";
+  }
+  if (t === "discard") {
+    return signal && game.rules.fives && game.possible[game.s.p][i].every((c) =>
+        rank(c) === 5
+      ) &&
+        own[i].some((w, c) => w > 0 && loss[c] > 0)
+      ? "This slot holds a protected five."
+      : "";
+  }
+  const target = signal ? conventionSlot(a, game.s) : -1;
+  return p !== undefined && target >= 0 &&
+      !playable(game.s, game.s.h[p][target])
+    ? "This clue would signal a card that cannot play."
+    : "";
+}
+export function applyDiscardRules(
+  rows: RatingRow[],
+  key: RatingKey,
+  risks: Risk[],
+) {
+  const reason = `${key}Restriction` as const;
+  const permitted = rows.filter((r) => !r[reason]);
+  const alternatives = permitted.some((r) =>
+    r.a[0] === "play" && r.certainPlay ||
+    game.s.k >= 2 && r.a.length === 3 &&
+      (r.usefulClue || key === "focus" && r.playSignal)
+  );
+  const candidates = permitted.filter((r) => r.a[0] === "discard");
+  for (const r of candidates) {
+    const risk = risks[r.a[1]];
+    if (risk.prob >= 1 - 1e-10) {
+      r[reason] = "Every possible identity is a reachable last copy.";
+    } else if (risk.prob > 0 && alternatives) {
+      r[reason] =
+        "A scoring play or useful clue is available without discarding a possible last copy.";
+    } else if (
+      candidates.some((other) => {
+        const v = risks[other.a[1]];
+        return v.prob <= risk.prob + 1e-10 && v.mean <= risk.mean + 1e-10 &&
+          (v.prob < risk.prob - 1e-10 || v.mean < risk.mean - 1e-10);
+      })
+    ) {
+      r[reason] =
+        "Another discard is safer in probability or expected points lost, with no worse result on the other measure.";
+    }
+  }
+}
+export function selectable(rows: RatingRow[], key: RatingKey) {
+  const allowed = rows.filter((r) => !r[`${key}Restriction`]);
+  if (allowed.length) return allowed;
+  // If every action breaks an agreement, prefer a legal non-play over an unsupported guess.
+  const clues = rows.filter((r) => r.a.length === 3);
+  if (clues.length) return clues;
+  const discards = rows.filter((r) => r.a[0] === "discard");
+  if (!discards.length) return rows;
+  const min = Math.min(...discards.map((r) => r.expectedLoss));
+  return discards.filter((r) => r.expectedLoss <= min + 1e-10);
+}
+export function recommendedRow(rows: RatingRow[]) {
+  const key = game.useSignal ? "focus" : "literal",
+    pool = selectable(rows, key);
+  return pool.reduce((top, r) => r[key] > top[key] ? r : top);
+}
+export function simulate(
+  world: Pick<GameState, "h" | "d">,
+  knowledge: number[][],
+  remaining: number[],
+  first: Move,
+  agreement: boolean,
+  initialSignal: number,
+) {
+  // Samplers produce a stack (last card drawn first). Rust stores the next draw first.
+  const w: Simulation = {
+    ...game.s,
+    h: world.h.map((cards) => cards.slice()),
+    d: world.d.slice().reverse(),
+    t: game.s.t.slice(),
+    ...material(game.s.t, remaining),
+    know: knowledge.map((hand) => hand.slice()),
+    remaining: remaining.slice(),
+    signal: initialSignal,
+    tail: agreement ? game.relayTail : -1,
+  };
+  let action = first;
+  while (!over(w)) {
+    const [signal, tail] = signalsAfter(
+      w,
+      action,
+      w.signal,
+      w.tail ?? -1,
+      agreement,
+    );
+    const [type, slot] = action;
+    if (action.length === 3) {
+      if (agreement && game.rules.coded) {
+        const plan = sharedPlan(w, w.know);
+        if (matchesCode(action, plan)) mergeShared(plan, w.know);
+      }
+      const seat = action[2];
+      updateKnowledge(w.know[seat], w.h[seat], type, slot);
+    } else {
+      w.know[w.p].splice(slot, 1);
+      if (w.d.length) w.know[w.p].push(allMask);
+      w.remaining[w.h[w.p][slot]]--;
+    }
+    Object.assign(w, next(w, action), { signal, tail });
+    if (action.length === 2) Object.assign(w, material(w.t, w.remaining));
+    if (!over(w)) action = continuation(w, agreement);
+  }
+  return score(w);
+}
+// Enumerate distinct orders of the public unseen multiset. Every order of the
+export function pairedRatings(
+  rows: RatingRow[],
+  model: Distribution,
+  signalModel: Distribution | null,
+  remaining: number[],
+  own: number[][],
+  conditional: number[][] | undefined,
+  unseenCounts: number[],
+  only: RatingKey | null,
+) {
+  const knowledge = game.possible.map((h) =>
+    h.map((list) => list.reduce((mask, c) => mask | (1 << c), 0))
+  );
+  let seed = 136917;
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  const samples = 96;
+  for (const key of (only ? [only] : ["literal", "focus"] as const)) {
+    const results = rows.map((): number[] => []), signal = key === "focus";
+    // Reuse a fixed random stream for the alternative interpretation and all candidate moves.
+    seed = game.possible[game.s.p].reduce(
+      (v, slot) =>
+        Math.imul(v, 31) + slot.reduce((m, c) => m + (1 << c), 0) >>> 0,
+      136917 + game.s.k + 31 * game.s.f + 127 * game.s.d.length,
+    );
+    const exactEnd = game.s.d.length === 0;
+    if (exactEnd && game.s.last > 1) {
+      const masks = knowledge[game.s.p].slice();
+      if (signal && signalModel?.total) {
+        const ready = game.s.t.reduce(
+          (mask, top, i) => top === 5 ? mask : mask | (1 << (5 * i + top)),
+          0,
+        );
+        masks[game.lastSignal!] &= ready;
+        if (game.relayTail >= 0) {
+          const second =
+            game.s.h[(game.s.p + 1) % game.players][game.relayTail];
+          masks[game.lastSignal!] &= Array.from(
+            { length: 25 },
+            (_, c) => completesRelay(game.s, c, second) ? 1 << c : 0,
+          ).reduce((a, b) => a | b, 0);
+        }
+      }
+      visitOrders(unseenCounts.slice(), masks, (hand) => {
+        const hands = game.s.h.slice();
+        hands[game.s.p] = hand;
+        rows.forEach((r, i) =>
+          results[i].push(
+            simulate(
+              { h: hands, d: [] },
+              knowledge,
+              remaining,
+              r.a,
+              signal,
+              game.lastSignal ?? -1,
+            ),
+          )
+        );
+      });
+    }
+    for (let n = 0; n < samples && !exactEnd; n++) {
+      const sampler = signal && signalModel?.total ? signalModel : model;
+      const draw = sampler.sample(random), hands = game.s.h.slice();
+      hands[game.s.p] = draw.hand;
+      const world = { h: hands, d: draw.deck };
+      rows.forEach((r, i) =>
+        results[i].push(
+          simulate(
+            world,
+            knowledge,
+            remaining,
+            r.a,
+            signal,
+            game.lastSignal ?? -1,
+          ),
+        )
+      );
+    }
+    if (game.s.last === 1) {
+      const posterior = signal && signalModel?.total ? conditional! : own;
+      for (const r of rows) {
+        const [t, i] = r.a,
+          ok = t === "play"
+            ? chance(posterior[i], (c) => playable(game.s, c))
+            : 0;
+        r[key] = t === "play"
+          ? ok * (score(game.s) + 1) +
+            (1 - ok) * (game.s.f === 1 ? 0 : score(game.s))
+          : score(game.s);
+        r[`${key}Exact`] = true;
+        r[`${key}Perfect`] = score(game.s) === 24 && t === "play" ? ok : 0;
+      }
+    } else {
+      rows.forEach((r, i) => {
+        const n = results[i].length;
+        r[key] = results[i].reduce((a, b) => a + b, 0) / n;
+        r[`${key}Perfect`] = results[i].filter((v) => v === 25).length / n;
+        if (exactEnd) {
+          r[`${key}Exact`] = true;
+          r[`${key}Orders`] = n;
+        }
+      });
+    }
+    const actual = { h: game.s.h, d: game.s.d.slice().reverse() };
+    const code = signal && game.rules.coded ? livePlan() : null;
+    const truthful = code
+      ? rows.filter((r) => r.a.length !== 3 || matchesCode(r.a, code))
+      : rows;
+    for (const r of rows) {
+      r[`${key}Deal`] = simulate(
+        actual,
+        knowledge,
+        remaining,
+        r.a,
+        signal,
+        game.lastSignal ?? -1,
+      );
+    }
+    for (const r of rows) {
+      r[`${key}DealRank`] = truthful.includes(r)
+        ? 1 +
+          truthful.filter((other) => other[`${key}Deal`] > r[`${key}Deal`])
+            .length
+        : null;
+      r[`${key}DealCount`] = truthful.length;
+    }
+    const pool = selectable(rows, key), eligible = new Set(pool);
+    const top = rows.indexOf(
+      pool.reduce((best, r) => r[key] > best[key] ? r : best),
+    );
+    if (game.s.last === 1) {
+      const legalMax = Math.max(...rows.map((r) => r[key]));
+      for (const r of rows) {
+        r[`${key}LegalMax`] = legalMax;
+        r[`${key}LegalBest`] = Math.abs(r[key] - legalMax) < 1e-10;
+      }
+    }
+    rows.forEach((r, i) => {
+      const gap = rows[top][key] - r[key];
+      r[`${key}Gap`] = gap;
+      const variance = exactEnd ? 0 : results[i].reduce(
+        (sum, v, n) => sum + (results[top][n] - v - gap) ** 2,
+        0,
+      ) / (samples - 1);
+      r[`${key}Close`] =
+        gap <= Math.max(1e-9, 2 * Math.sqrt(variance / samples));
+      r[`${key}Rank`] = eligible.has(r)
+        ? 1 + pool.filter((v) => v[key] > r[key] + 1e-9).length
+        : null;
+      r[`${key}Rated`] = true;
+      r[`${key}Count`] = pool.length;
+    });
+    if (!exactEnd) {
+      const contenders = pool.filter((r) => r[`${key}Close`]).length;
+      rows.forEach((r) => r[`${key}Contenders`] = contenders);
+    }
+  }
+}
+export function evaluate(run = false): Evaluation {
+  if (!game.rules.coded) return evaluateView(run);
+  if (game.cached && (!run || game.cached.rows[0].focusRated)) {
+    return game.cached;
+  }
+  const decoded = game.possible;
+  game.cached = null;
+  const agreed = evaluateView(run, "focus");
+  try {
+    game.cached = null;
+    game.possible = game.literalPossible;
+    const literal = evaluateView(run, "literal");
+    agreed.rows.forEach((r, i) => {
+      r.literalDetail = literal.rows[i].detail;
+      Object.assign(
+        r,
+        Object.fromEntries(
+          Object.entries(literal.rows[i]).filter(([key]) =>
+            key.startsWith("literal")
+          ),
+        ),
+      );
+    });
+  } finally {
+    game.possible = decoded;
+    game.cached = agreed;
+  }
+  return agreed;
+}
+// A preview can be rendered before its worker finishes comparing moves.
+const unrated = {
+  literalDeal: NaN,
+  focusDeal: NaN,
+  literalDealCount: 0,
+  focusDealCount: 0,
+  literalCount: 0,
+  focusCount: 0,
+  literalGap: NaN,
+  focusGap: NaN,
+  literalPerfect: NaN,
+  focusPerfect: NaN,
+  literalContenders: 0,
+  focusContenders: 0,
+  literalOrders: 0,
+  focusOrders: 0,
+  literalRank: null,
+  focusRank: null,
+  literalDealRank: null,
+  focusDealRank: null,
+  literalRated: false,
+  focusRated: false,
+  literalExact: false,
+  focusExact: false,
+  literalClose: false,
+  focusClose: false,
+  literalLegalBest: false,
+  focusLegalBest: false,
+};
+
+export function evaluateView(
+  run = false,
+  only: RatingKey | null = null,
+): Evaluation {
+  if (
+    game.cached &&
+    (!run ||
+      game.cached.rows.every((row) => row.focusRated && row.literalRated))
+  ) return game.cached;
+  const publicPool = Array.from(
+    { length: 25 },
+    (_, c) =>
+      counts[rank(c)] - Number(rank(c) <= game.s.t[suit(c)]) - game.discards[c],
+  );
+  const pool = publicPool.slice();
+  game.s.h.forEach((hand, p) => {
+    if (p !== game.s.p) hand.forEach((c) => pool[c]--);
+  });
+  const model = distribution(game.possible[game.s.p], pool),
+    own = model.prob,
+    priors = new Map<number, Distribution>();
+  const fits = (c: number) => playable(game.s, c);
+  const stock = material(game.s.t, publicPool);
+  const percent = (n: number) =>
+    n === 0 ? "0%" : n > 0.999999999 ? "100%" : (100 * n).toFixed(1) + "%";
+  const signal = game.lastSignal;
+  const tailCard = game.relayTail >= 0
+    ? game.s.h[(game.s.p + 1) % game.players][game.relayTail]
+    : null;
+  const signalFits = (c: number) =>
+    tailCard === null ? fits(c) : completesRelay(game.s, c, tailCard);
+  const focused = game.possible[game.s.p].map((list, i) =>
+    i === signal ? list.filter(signalFits) : list
+  );
+  const conditional = signal === null ? null : distribution(focused, pool);
+  const risk = own.map((row) => {
+    const prob = chance(row, (c) => stock.loss[c] > 0);
+    const max = Math.max(...row.map((w, c) => w ? stock.loss[c] : 0));
+    const mean = row.reduce((n, w, c) => n + w * stock.loss[c], 0);
+    return {
+      prob,
+      max,
+      mean,
+      five: chance(row, (c) => rank(c) === 5 && stock.loss[c] > 0),
+      text: prob < 1e-12
+        ? "Copy-safe"
+        : prob >= 1 - 1e-12
+        ? "Always costs points"
+        : percent(prob) + " risk",
+    };
+  });
+  const knowledge = clueMasks(game.possible);
+  const saveSeat = fiveSaveSeat(game.s, knowledge, stock.loss);
+  const rows = moves(game.s).map((a): RatingRow => {
+    const [type, x, p] = a;
+    let literal = NaN,
+      focus = NaN,
+      detail: string,
+      comparison: string | undefined,
+      usefulClue = false,
+      playSignal = false;
+    if (p === undefined) {
+      const row = own[x];
+      detail = type === "play"
+        ? percent(chance(row, fits)) +
+          " chance to score from the information in this hand and the visible cards."
+        : percent(risk[x].prob) +
+          " chance of losing a reachable last copy. Discarding this slot can remove up to " +
+          risk[x].max +
+          " achievable points. Chance of losing a reachable five: " +
+          percent(risk[x].five) + ". Average material loss: " +
+          risk[x].mean.toFixed(2) + ".";
+      if (conditional) {
+        comparison = conditional.total
+          ? "The signal rating assumes the preceding single-card clue was a truthful request to play."
+          : "Visible evidence contradicts the play signal. The tutor falls back to literal clues.";
+      }
+    } else {
+      if (!priors.has(p)) {
+        priors.set(p, distribution(game.possible[p], publicPool));
+      }
+      const prior = priors.get(p)!, property = type === "rank" ? rank : suit;
+      const allowed = game.possible[p].map((list, i) =>
+        list.filter((c) =>
+          (property(c) === x) === (property(game.s.h[p][i]) === x)
+        )
+      );
+      const after = distribution(allowed, publicPool);
+      const bits = Math.log2(prior.total / after.total);
+      const certainty = (d: Distribution) =>
+        d.prob.filter((row) => chance(row, fits) > 1 - 1e-10).length;
+      const newPlays = Math.max(0, certainty(after) - certainty(prior));
+      const distance = (p - game.s.p + game.players) % game.players,
+        canAct = game.s.last < 0 || distance < game.s.last;
+      usefulClue = canAct &&
+        (newPlays > 0 ||
+          after.prob.some((row, i) =>
+            chance(row, (c) => stock.loss[c] > 0) >= 1 - 1e-10 &&
+            chance(prior.prob[i], (c) => stock.loss[c] > 0) < 1 - 1e-10
+          ));
+
+      detail = bits.toFixed(2) +
+        " bits from the matching and non-matching slots. " + newPlays +
+        " additional certain play" + (newPlays === 1 ? "" : "s") +
+        " under shared clues.";
+      focus = literal;
+      if (game.rules.coded) {
+        const plan = livePlan();
+        comparison = matchesCode(a, plan)
+          ? sharedExplanation(plan)
+          : "The clue encodes the wrong group.";
+      }
+      const cue = relayCue(a, game.s);
+      if (cue) {
+        playSignal = Boolean(validRelay(cue, game.s));
+        comparison = playSignal
+          ? "This clue sets up two successive scoring plays."
+          : "The two indicated slots cannot score in sequence.";
+      }
+      const slot = conventionSlot(a, game.s);
+      if (slot >= 0 && canAct) {
+        const ready = fits(game.s.h[p][slot]),
+          odds = chance(after.prob[slot], fits);
+        playSignal = ready;
+        const extra = ready ? Math.max(0, -Math.log2(Math.min(1, odds))) : 0;
+
+        comparison = ready
+          ? "The signal is truthful and adds " + extra.toFixed(2) +
+            " bits about playability."
+          : "The signal would invite a failed play. Check what your teammate would infer.";
+      }
+    }
+    return {
+      a,
+      literal,
+      focus,
+      ...unrated,
+      usefulClue,
+      playSignal,
+      certainPlay: type === "play" && chance(own[x], fits) >= 1 - 1e-10,
+      expectedLoss: type === "discard" ? risk[x].mean : 0,
+      literalRestriction: policyReason(a, false, own, stock.loss),
+      focusRestriction: policyReason(a, true, own, stock.loss, saveSeat, risk),
+      detail,
+      comparison: comparison ||
+        "The agreement gives this move no extra meaning.",
+    };
+  });
+  for (const key of ["literal", "focus"] as const) {
+    applyDiscardRules(rows, key, risk);
+  }
+  if (run) {
+    pairedRatings(
+      rows,
+      model,
+      conditional,
+      publicPool,
+      own,
+      conditional?.prob,
+      pool,
+      only,
+    );
+  }
+  game.cached = { rows, own, risk, stock };
+  return game.cached;
+}
