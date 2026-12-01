@@ -219,7 +219,7 @@ export function sharedClue(w: Simulation): Move {
   return best!;
 }
 export function sharedExplanation(plan: SharedPlan) {
-  return "Signal " + plan.code + " of 0–" + (plan.base - 1) + ". " +
+  return "Signal " + plan.code + " (range 0–" + (plan.base - 1) + "). " +
     plan.entries.map((e) => {
       const others = plan.entries.filter((x) => x.p !== e.p).map((x) =>
         x.digit
@@ -227,12 +227,12 @@ export function sharedExplanation(plan: SharedPlan) {
       const mask = e.groups[e.digit],
         ids = rankedIds.filter((c) => mask & (1 << c));
       const meaning = !(mask & ~plan.ready)
-        ? "every possible card can score now"
+        ? "ready to play"
         : !(mask & ~plan.spent)
-        ? "every possible card has already scored"
+        ? "already played"
         : ids.length <= 3
         ? ids.map(name).join(" or ")
-        : ids.length + " possible identities";
+        : ids.length + " possible cards";
       return who(e.p) + " decodes " + (others.length
         ? "(" + plan.code + " − " + others.join(" − ") + ") modulo " + plan.base
         : "the signal directly") +

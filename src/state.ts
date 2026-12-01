@@ -21,32 +21,32 @@ export const ruleOptions = [
   [
     "coded",
     "Shared information code",
-    "Each clue narrows one slot in every other hand. Use the marked recipient and clue type. The rank or colour you choose still marks all matches. This agreement replaces play signals and five-save clues.",
+    "The recipient and clue type tell each teammate about one card. Your chosen rank or colour still marks every match. This code replaces play and save signals.",
   ],
   [
     "relay",
     "Two-play relay (3–5 players)",
-    "Clue two seats ahead. The next player plays the slot given by the number or colour (red 1, yellow 2, green 3, blue 4, white 5). Then the recipient plays their rightmost match. Rank-5 clues stay available for saves.",
+    "Clue two seats ahead. The next player plays the numbered slot (red 1, yellow 2, green 3, blue 4, white 5). The recipient then plays their newest match. A five clue never starts a relay.",
   ],
   [
     "single",
-    "Play a single touched card",
-    "A clue touching one card in the next hand asks for an immediate play.",
+    "Play the only match",
+    "If a clue marks one card in the next hand, play it now.",
   ],
   [
     "newest",
     "Play the newest match",
-    "When a clue touches several cards in the next hand, play the rightmost match now. The others keep their clue for later. For example, red on slots 2 and 4 asks for slot 4. The five-save agreement takes priority.",
+    "If a clue marks several cards in the next hand, play the rightmost match. Red on slots 2 and 4 means play slot 4. Five saves take priority.",
   ],
   [
     "risk",
-    "Take a calculated play",
-    "With at least two fuses, bots may play at estimated odds of 80% or better when no certain play or immediate play clue is available.",
+    "Allow an 80% play",
+    "With at least two fuses left, bots may play at 80% odds or better if they lack a sure play or an immediate play clue.",
   ],
   [
     "fives",
     "Protect reachable fives",
-    "Protect a reachable five before its holder acts. With an intervening teammate and the last clue still available, a certain scoring play may go first. A rank-5 clue means keep. Play it when ready.",
+    "A five clue means keep it until its four is built. Protect an unmarked five before its holder acts. A sure play can come first if another teammate can give the last clue in time.",
   ],
 ];
 export function seatGuidelines(
@@ -75,9 +75,9 @@ export function seatGuidelines(
   };
 }
 export const levels: Record<string, string> = {
-  best: "Strongest estimated move",
-  gentle: "Practice · up to 0.5 points",
-  loose: "Practice · up to 1.5 points",
+  best: "Highest estimated score",
+  gentle: "Practice · within 0.5 points of best",
+  loose: "Practice · within 1.5 points of best",
 };
 export function botSeat(p: number) {
   return p >= game.humanCount;

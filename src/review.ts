@@ -31,7 +31,7 @@ export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
   if (r[`${key}Rated`] && !moveRank) {
     return (e.context.rules.human && key === "focus" &&
         e.humanChoice === e.a.join()
-      ? "This follows the human table policy. The computer applies an additional restriction: "
+      ? "Your move followed the human rule. The model adds this restriction: "
       : "") + r[`${key}Restriction`];
   }
   if (!moveRank) {
@@ -41,15 +41,15 @@ export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
     e.context.rules.human && key === "focus" && e.humanChoice === e.a.join() &&
     moveRank > 1
   ) {
-    return "This move follows the human table policy. The score model favoured another move on this turn. Following the agreement is consistent play.";
+    return "You followed the human rule. The computer estimated a higher score for another move.";
   }
   if (moveRank === 1) {
     return actual === 1
-      ? "This choice led both comparisons. The evidence points to no error."
-      : "Your choice led on the information available. Another move did better on this particular deal; the difference alone is no evidence of a misconception.";
+      ? "Your move ranked first both before and after the reveal."
+      : "Your move ranked first with what you knew. The reveal favoured another move.";
   }
   if (r[`${key}Close`] && !r[`${key}Exact`]) {
-    return "The expected-score difference is within sampling uncertainty. These results do not establish that your reasoning was mistaken.";
+    return "The estimated scores are too close to call.";
   }
   const best = e.rows.filter((x) => x[`${key}Rank`] === 1),
     types = new Set(best.map((x) => x.a[0])),
@@ -58,7 +58,7 @@ export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
   let lesson;
   if (type === "play" && !playable(state, c)) {
     lesson =
-      "A possible trap is treating a plausible play as a certain one. Compare the pre-move play probability below with the cost of losing a fuse.";
+      "Before risking a fuse, check whether every possible card fits a stack.";
   } else if (type === "discard") {
     const remaining = Array.from(
       { length: 25 },
@@ -69,33 +69,33 @@ export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
     const loss = material(state.t, remaining).loss[c];
     lesson = loss
       ? "The discarded card was the last reachable " + name(c) +
-        ". Losing it cut the copy ceiling by " + loss +
-        ". Before discarding, check whether your clues leave a critical identity possible."
-      : "This discard preserved the copy ceiling. A spare can still be worth playing now if the team has few turns or clues to find another copy.";
+        ". That cost up to " + loss +
+        " points. Check the discard pile before risking another copy."
+      : "No last copy was lost. Playing a spare can still save a turn.";
   } else if (type === "rank" || type === "color") {
     const slot = key === "focus" ? conventionSlot(e.a, state) : -1;
     if (slot >= 0 && !playable(state, state.h[p][slot])) {
       lesson =
-        "The literal clue was true, but its agreed meaning requested a play that could not score. Check the recipient’s action as well as the cards touched.";
+        "The clue signalled a card that could not score. Check which match your teammate will play.";
     } else if (key === "focus" && e.codeNote) {
       lesson =
-        "Compare which slots the shared code clarified with what the team needed next. A clue can narrow several cards and still leave the next player without a scoring play.";
+        "Which teammate gained a playable card from this signal?";
     } else if (r.detail.startsWith("0.00 bits")) {
       lesson =
-        "The clue repeated a matching pattern already known. A repeated clue spends a token; check whether a convention gives it a useful new instruction.";
+        "The matches were already known. Did your agreement give the clue a new meaning?";
     } else {
       lesson =
-        "A clue can narrow several identities while leaving the recipient without an actionable play. Compare what the top-rated move enables on the next turn.";
+        "Look for a clue your teammate can act on next turn.";
     }
   } else if (types.has("rank") || types.has("color")) {
     lesson =
-      "An immediate point can be attractive even when a clue helps later turns more. Compare the expected final scores before judging the play by its immediate result.";
+      "A clue can set up more points than an immediate play.";
   } else {
     lesson =
-      "Compare the alternatives’ final scores and the resources each spends. This ranking measures the whole continuation, including later draws and turns.";
+      "Compare the clues and turns each move leaves for the team.";
   }
   return (actual === 1
-    ? "This move did best on the actual deal, even though another led before the reveal. "
+    ? "Your move ranked first after the reveal. "
     : "") + lesson;
 }
 export function reviewLessons(e: LogEntry, r: RatingRow, key: RatingKey) {
@@ -104,7 +104,7 @@ export function reviewLessons(e: LogEntry, r: RatingRow, key: RatingKey) {
   }
   const entries = [
     {
-      title: "Computer estimate at the time",
+      title: "At the time",
       metric: key,
       rankKey: `${key}Rank`,
     },
@@ -114,23 +114,23 @@ export function reviewLessons(e: LogEntry, r: RatingRow, key: RatingKey) {
     entries.map(({ title, metric, rankKey }) => {
       const top = e.rows.filter((v) => v[rankKey] === 1),
         gap = top[0][metric] - r[metric];
-      return "<section><h3>" + title + "</h3><p><b>" + top.length + " best " +
-        (top.length === 1 ? "move" : "moves") + "</b> · " +
-        top[0][metric].toFixed(metric === key ? 2 : 0) + " points</p><p>" +
-        label(e.s, top[0].a, metric !== key) + "</p>" +
+      const yourRank = r[rankKey];
+      const count = metric === key ? r[`${key}Count`] : r[`${key}DealCount`];
+      const yourPlace = yourRank
+        ? "Your move #" + yourRank + " of " + count +
+          (gap > 0 ? " · " + gap.toFixed(metric === key ? 2 : 0) + " points behind" : "")
+        : "Your move is outside the agreement";
+      return "<section><h3>" + title + "</h3><p><b>" +
+        label(e.s, top[0].a, metric !== key) + "</b></p><small>" +
+        top[0][metric].toFixed(metric === key ? 2 : 0) +
+        (metric === key ? " expected points" : " points on this deal") +
+        " · " + yourPlace + "</small>" +
         (top.length > 1
-          ? "<details><summary>Show all " + top.length +
-            " tied moves</summary><ul>" + top.map((v) =>
-              "<li>" + label(e.s, v.a, metric !== key) + "</li>"
-            ).join("") + "</ul></details>"
-          : "") +
-        "<small>" + (r[rankKey]
-          ? "Chosen move #" + r[rankKey] + " of " +
-            (metric === key ? r[`${key}Count`] : r[`${key}DealCount`]) + " · " +
-            gap.toFixed(metric === key ? 2 : 0) + " points behind"
-          : "Chosen move outside the table policy") +
-        "</small></section>";
-    }).join("") + "</div><h3>What to learn from this turn</h3><p>" +
+          ? "<details><summary>All " + top.length + " tied moves</summary><ul>" +
+            top.map((v) => "<li>" + label(e.s, v.a, metric !== key) + "</li>").join("") +
+            "</ul></details>"
+          : "") + "</section>";
+    }).join("") + "</div><h3>What to learn</h3><p>" +
     whatToLearn(e, r, key) + "</p>";
 }
 export function drawBudget(b: GameState, gone: number[]) {
@@ -143,12 +143,12 @@ export function drawBudget(b: GameState, gone: number[]) {
   if (b.f === 0 || over(b)) {
     return "";
   }
-  return '<p class="caption">' +
-    (slack >= 0
-      ? "For " + target + "/25, at most " + slack +
-        " more discards or missed plays."
-      : "The clock already caps the score at " + (target + slack) + "/25.") +
-    " <small>Clues preserve the deck. In the final round each clue uses a turn.</small></p>";
+  const budget = slack >= 0
+    ? "For " + target + "/25, at most " + slack + " more discards or missed plays."
+    : "The remaining turns cap the score at " + (target + slack) + "/25.";
+  return "<details><summary>Remaining turns</summary><p>" + budget +
+    " Clues preserve the deck until the final round.</p></details>";
+
 }
 export function scoreBreakdown() {
   const built = game.s.t.reduce((a, b) => a + b, 0),
@@ -175,7 +175,7 @@ export function scoreBreakdown() {
       losses.push(
         '<li><button class="reviewlink" data-click="jump-turn" data-turn="' +
           i + '">Turn ' + (i + 1) + " · " + who(b.p) + " · " + name(c) +
-          "</button> Lowered the ceiling by " + loss + ".</li>",
+          "</button> Lost points: " + loss + ".</li>",
       );
     }
   }
@@ -189,22 +189,22 @@ export function scoreBreakdown() {
     const cap = material(b.t, rem).ceiling,
       points = score(b),
       upper = Math.min(cap, points + b.last);
-    clockNote = "<p>At the final draw the team had " + points + " points and " +
+    clockNote = "<details><summary>Final draw</summary><p>" + points + " points, " +
       b.last +
-      " turns left. Even a point on every turn could produce at most " + upper +
-      "/25 given the remaining copies.</p>";
+      " turns left. Maximum finish then: " + upper +
+      "/25.</p></details>";
   }
-  return '<section class="panel"><h2>Where the score went · ' + score(game.s) +
-    "/25</h2><p>" + built + " points built. Last-copy losses removed " +
-    (25 - ceiling) + " possible points. " + (ceiling - built) +
-    " more remained unbuilt " +
+  return '<section class="panel"><h2>Team score · ' + score(game.s) +
+    "/25</h2><p>" + built + " points built · " +
+    (25 - ceiling) + " points lost with last copies · " + (ceiling - built) +
+    " reachable points unbuilt " +
     (over(game.s) ? "when the game ended." : "when practice stopped.") +
     (game.s.f === 0
-      ? " The third lost fuse reset the final score to zero."
+      ? " The third blown fuse reset the score to zero."
       : "") +
     "</p>" + clockNote +
     (losses.length
-      ? "<details><summary>Review the last-copy losses</summary><ul>" +
+      ? "<details><summary>Last copies lost</summary><ul>" +
         losses.join("") + "</ul></details>"
       : "") +
     "</section>";
@@ -315,8 +315,8 @@ export function pileView(
   });
   const critical = rem.flatMap((_, c) => stock.loss[c] ? [name(c)] : []);
   return '<details class="pileguide"><summary>Discard pile · ' +
-    ctx.discards.reduce((a, n) => a + n, 0) + " cards · " + losses.size +
-    " last copies lost</summary><small>! Reachable last copies: " +
+    ctx.discards.reduce((a, n) => a + n, 0) + " cards" +
+    (losses.size ? " · " + losses.size + " last copies lost" : "") + "</summary><small>Last copies still in play: " +
     (critical.join(", ") || "none") + "</small>" +
     (lines.length
       ? "<table><tr><th>Card</th><th>Out</th><th>Status</th></tr>" +
@@ -329,38 +329,22 @@ export function describe(v: LogEntry) {
   if (type === "rank" || type === "color") {
     const prop = type === "rank" ? rank : suit;
     const slots = v.s.h[p].flatMap((c, i) => prop(c) === x ? [i + 1] : []);
-    if (v.codeNote) {
-      return actor + " gave " + who(p) + " a " +
-        (type === "rank" ? "rank " + x : suits[x]) +
-        " clue. <small>Matched slots " + slots.join(", ") +
-        ".</small> <details><summary>Decode this clue</summary>" + v.codeNote +
-        "</details>";
-    }
-    const relay = v.context.rules?.relay ? relayCue(v.a, v.s) : null;
-    const slot = v.context.useSignal === false ? -1 : conventionSlot(v.a, v.s);
-    const relayNote = v.context.useSignal === false
-      ? ""
-      : relay
-      ? " <small>Relay: " + who(relay.first) + " #" + (relay.lead + 1) + " → " +
-        who(relay.p) + " #" + (relay.tail + 1) + ".</small>"
-      : slot >= 0
-      ? " <small>Play signal for slot " + (slot + 1) +
-        (slots.length > 1 ? ", the newest match" : "") + ".</small>"
-      : "";
-    return actor + " told " + (who(p) === "You" ? "you" : who(p)) +
-      " which cards " +
-      (type === "rank" ? "had rank " + x : "were " + suits[x].toLowerCase()) +
-      ". <small>Matched " + (slots.length === 1 ? "slot " : "slots ") +
-      slots.join(", ") + ".</small>" + relayNote;
+    const recipient = who(p) === "You" ? "you" : who(p);
+    const clue = type === "rank" ? "Rank " + x : suits[x];
+    const line = actor + " → " + recipient + ": " + clue + " · " +
+      (slots.length === 1 ? "slot " : "slots ") + slots.join(", ");
+    if (v.codeNote) return line + "<details><summary>Decode clue</summary>" + v.codeNote + "</details>";
+    if (!v.context.useSignal) return line;
+    const relay = v.context.rules.relay ? relayCue(v.a, v.s) : null;
+    if (relay) return line + "<small>Relay: " + who(relay.first) + " #" + (relay.lead + 1) +
+      " → " + who(relay.p) + " #" + (relay.tail + 1) + "</small>";
+    const slot = conventionSlot(v.a, v.s);
+    return line + (slot >= 0 ? "<small>Play slot " + (slot + 1) + "</small>" : "");
   }
+  const outcome = type === "discard" ? "+1 clue" : playable(v.s, card) ? "+1 point" : "−1 fuse";
   return actor + (type === "play" ? " played " : " discarded ") + name(card) +
-    " from slot " + (x + 1) + ". <small>" +
-    (type === "discard"
-      ? "Recovered one clue."
-      : playable(v.s, card)
-      ? "Added one point to the shared fireworks."
-      : "The rank did not fit. The team lost one fuse.") +
-    "</small>";
+    " (#" + (x + 1) + ") · " + outcome;
+
 }
 const memo = new Map<string, number>();
 export function clearReviewSearch(): void {
@@ -432,11 +416,11 @@ export function finalTurnGap(r: RatingRow, key: RatingKey) {
   if (max <= policyMax + 1e-9) {
     return "";
   }
-  return "<p><b>Final-turn trade-off.</b> Your table policy tops out at " +
+  return "<p>Final-turn maximum: " +
     policyMax.toFixed(2) +
-    " expected points. Across all legal moves the exact maximum is " +
+    " expected under the agreement, " +
     max.toFixed(2) +
-    ". The higher expectation comes from a move outside the agreement.</p>";
+    " across all legal moves.</p>";
 }
 export function rankPair(
   r: RatingRow,
@@ -448,10 +432,9 @@ export function rankPair(
   const box = (title: string, value: string, sub: string) =>
     "<div><small>" + title + "</small><b>" + value + "</b><small>" + sub +
     "</small></div>";
-  return "<small>Computer estimates under the selected agreement</small>" +
-    finalTurnGap(r, key) + '<div class="ratings">' +
+  return finalTurnGap(r, key) + '<div class="ratings">' +
     box(
-      "Without hindsight",
+      "At the time",
       rated
         ? (r[`${key}Rank`]
           ? "#" + r[`${key}Rank`] + " of " + r[`${key}Count`]
@@ -460,17 +443,17 @@ export function rankPair(
       rated ? r[key].toFixed(2) + " expected points" : "Calculating",
     ) +
     box(
-      "With hindsight",
+      "In hindsight",
       replay && rated
-        ? "#" + r[`${key}DealRank`] + " of " + r[`${key}DealCount`]
+        ? (r[`${key}DealRank`] ? "#" + r[`${key}DealRank`] + " of " + r[`${key}DealCount`] : "Outside agreement")
         : "—",
       replay
         ? (rated ? r[`${key}Deal`] + " points on this deal" : "Calculating")
         : "Shown in review",
     ) + "</div>" +
     (r.error
-      ? "<p>Rank calculation unavailable for this turn.</p>"
+      ? "<p>Ranks unavailable for this turn.</p>"
       : rated && !r[`${key}Exact`] && r[`${key}Close`]
-      ? "<small>Expected score is within sampling uncertainty of the leader.</small>"
+      ? "<small>Too close to separate from the estimated leader.</small>"
       : "");
 }

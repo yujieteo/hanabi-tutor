@@ -22,9 +22,9 @@ type CardContext = Pick<
   "discards" | "possible" | "lastSignal" | "relayTail"
 >;
 export function discardGuide() {
-  const { risk, stock } = evaluate();
+  const { risk, stock, own } = evaluate();
   const copyTable =
-    "<details><summary>Remaining copies by colour and rank</summary><table><thead><tr><th>Colour</th>" +
+    "<details><summary>Remaining copies</summary><table><thead><tr><th>Colour</th>" +
     [1, 2, 3, 4, 5].map((r) => "<th>Rank " + r + "</th>").join("") +
     "</tr></thead><tbody>" +
     game.s.t.map((top, i) =>
@@ -34,21 +34,21 @@ export function discardGuide() {
         return "<td>" + n + (stock.loss[c] ? " ★" : "") + "</td>";
       }).join("") + "</tr>"
     ).join("") +
-    "</tbody></table><small>Counts include hands and draw pile. ★ marks a last copy that still holds up a reachable rank.</small></details>";
-  return '<details class="copyguide"><summary>Which slots are safe to discard?</summary><p>Protect known critical cards. Prefer a certain play or a useful clue (with at least two tokens) over risking a last copy. If discarding, compare both loss probability and expected points lost.</p><p>' +
+    "</tbody></table><small>Hands and deck combined. ★ = last copy of a reachable rank.</small></details>";
+  return '<details class="copyguide"><summary>Discard risks</summary><p>' +
     (game.s.k === 8
-      ? "Clue tokens are full, so discarding is unavailable this turn. "
+      ? "Clues are full. You cannot discard this turn. "
       : "") +
-    "Using the table’s recorded information. Copy ceiling: " + stock.ceiling +
-    '/25. A copy-safe discard leaves every currently reachable rank available. Turn order and the draw can still matter.</p><div class="slots">' +
+    "The remaining cards can still support " + stock.ceiling +
+    '/25. A safe discard keeps those points available.</p><div class="slots">' +
     risk.map((v, i) =>
       "<div><small>Slot " + (i + 1) + "</small><b>" + v.text + "</b><small>" +
       (v.max ? "Up to " + v.max + " points lost" : "0 ranks lost") +
       "</small></div>"
     ).join("") +
-    "</div><details><summary>Why these slots?</summary><p>Already played ranks, spare copies and cards above a missing rank are copy-safe. Losing the last reachable copy cuts off that rank and every reachable rank above it.</p><table><tr><th>Slot</th><th>Possible identities that would lower the ceiling</th></tr>" +
+    "</div><details><summary>Which cards are at risk?</summary><p>Losing a last copy also blocks higher ranks in its colour.</p><table><tr><th>Slot</th><th>Cards that would cost points</th></tr>" +
     risk.map((_, i) =>
-      "<tr><td>" + (i + 1) + "</td><td>" + (evaluate().own[i].flatMap((w, c) =>
+      "<tr><td>" + (i + 1) + "</td><td>" + (own[i].flatMap((w, c) =>
         w && stock.loss[c] ? [name(c) + " (−" + stock.loss[c] + ")"] : []
       ).join(", ") || "None") + "</td></tr>"
     ).join("") + "</table></details>" + copyTable + "</details>";
@@ -95,6 +95,12 @@ export function cardRow(
     ),
     stock = material(b.t, rem);
   const exactSets: string[] = [];
+  const unmarkedHand = ctx.possible[p].every((ids) => ids.length === 25);
+  const risks = hidden ? evaluate().risk : [];
+  const riskLabels = risks.map((risk) =>
+    risk.prob === 0 ? "Copy-safe" : (risk.prob * 100).toFixed(1) + "% last-copy risk"
+  );
+  const commonRisk = riskLabels.length > 0 && riskLabels.every((label) => label === riskLabels[0]);
   const row = '<div class="handrow" role="group" aria-label="Cards held by ' +
     who(p) + '">' + b.h[p].map((c, i) => {
       const allowed = ctx.possible[p][i],
@@ -110,34 +116,35 @@ export function cardRow(
       const col = hidden ? (cols.length === 1 ? cols[0] : null) : suit(c),
         num = hidden ? (nums.length === 1 ? nums[0] : "?") : rank(c);
       const tag = hidden && !game.pending ? "button" : "div";
-      const colour = cols.length === 5
-        ? "Any colour"
-        : cols.length === 1
+      const colour = cols.length === 1
         ? suits[cols[0]]
         : cols.map((v) => suits[v][0]).join("/");
-      const ranks = nums.length === 5 ? "1–5" : nums.join("/");
+      const ranks = nums.join("/");
       const signalled = game.useSignal && p === b.p && ctx.lastSignal === i;
-      const discardRisk = hidden ? evaluate().risk[i] : null;
+      const discardRisk = risks[i];
       const critical = discardRisk
         ? discardRisk.prob >= 1 - 1e-10
         : stock.loss[c] > 0;
-      const deduction = game.rules.coded
-        ? (allowed.every((id) => playable(b, id))
-          ? " · Ready"
-          : allowed.every((id) => rank(id) <= b.t[suit(id)])
-          ? " · Spent"
-          : allowed.length < 25
-          ? " · " + allowed.length + " possible"
-          : "")
-        : "";
-      const info = colour + " · " + ranks + deduction +
-          (signalled ? " · Play now" : game.useSignal && ctx.relayTail === i &&
-              p === (b.p + 1) % game.players
-            ? " · Play second"
-            : game.useSignal && game.rules.fives && nums.length === 1 &&
-                nums[0] === 5
-            ? " · Keep"
-            : ""),
+      const ready = allowed.every((id) => playable(b, id));
+      const spent = allowed.every((id) => rank(id) <= b.t[suit(id)]);
+      const playSecond = game.useSignal && ctx.relayTail === i &&
+        p === (b.p + 1) % game.players;
+      const keep = game.useSignal && game.rules.fives && nums.length === 1 && nums[0] === 5;
+      const status = [
+        signalled ? "Play now" : playSecond ? "Play second" : "",
+        !signalled && !playSecond && ready ? "Ready" : spent ? "Spent" : keep ? "Keep" : "",
+      ].filter(Boolean);
+      // A face describes the actual card; the strip describes its holder's clues.
+      // On one's own cards, the face already shows every fully known attribute.
+      const marks = [
+        cols.length < 5 && (!hidden || cols.length > 1) ? colour : "",
+        nums.length < 5 && (!hidden || nums.length > 1) ? ranks : "",
+      ].filter(Boolean);
+      let clueText = marks.join(" · ");
+      if (correlated) clueText += (clueText ? " · " : "") + allowed.length + " possible";
+      if (!clueText && !hidden && !unmarkedHand) clueText = "Unmarked";
+      if (!hidden && marks.length) clueText = "Knows " + clueText;
+      const info = [clueText, ...status].filter(Boolean).join(" · "),
         preview = !replay && game.clueChoice && game.clueChoice[2] === p &&
           (game.clueChoice[0] === "rank" ? rank(c) : suit(c)) ===
             game.clueChoice[1];
@@ -149,19 +156,13 @@ export function cardRow(
           : (col === null ? "Unknown colour" : suits[col]) + ", rank " +
             (num === "?" ? "unknown" : num))
         : name(c);
-      const riskText = discardRisk
-        ? (discardRisk.prob === 0
-          ? "Copy-safe"
-          : (discardRisk.prob * 100).toFixed(1) + "% last-copy risk")
-        : "";
+      const riskText = riskLabels[i] ?? "";
       const knowledgeText = (cols.length === 5
         ? "any colour"
         : cols.map((v) =>
           suits[v]
         ).join(" or ")) +
         ", " + (nums.length === 5 ? "any rank" : "rank " + nums.join(" or "));
-      const status = info.slice((colour + " · " + ranks).length).split(" · ")
-        .filter(Boolean);
       const description = [
         "Slot " + (i + 1) + (age ? ", " + age : ""),
         actual,
@@ -176,25 +177,26 @@ export function cardRow(
         ? 'type="button" data-click="select-card" data-slot="' + i +
           '" aria-pressed="' + (game.sel === i) + '"'
         : 'role="group"';
+      const tip = "Possible cards: " + allowed.map(name).join(", ") + ".";
+      const faceColour = col === null ? "" : "<span>" + pip(col) + suits[col] + "</span>";
       return "<" + tag + ' id="' + id + '" class="slot ' +
         (hidden && game.sel === i ? "pick " : "") + (preview ? "marked" : "") +
-        '" ' + control + ' aria-label="' + description +
+        '" ' + control + ' aria-label="' + description + '" title="' + tip +
         '"><span class="face" data-tone="' + shade(col, num) + '"><small>#' +
         (i + 1) + (age === "newest" ? " · Newest" : "") +
-        (critical ? " · ! Last copy" : "") + "</small><b>" + num +
-        "</b><span>" + (col === null ? "Unknown" : pip(col) + suits[col]) +
-        '</span></span><span class="knowledge" title="Possible identities: ' +
-        allowed.map(name).join(", ") + ". Possible colours: " +
-        cols.map((v) => suits[v]).join(", ") + ". Possible ranks: " +
-        nums.join(", ") + '.">' + info +
-        "</span>" +
-        (hidden ? '<small class="slotrisk">' + riskText + "</small>" : "") +
+        (critical ? " · Last copy" : "") + "</small><b>" + num + "</b>" +
+        faceColour + "</span>" +
+        (info ? '<span class="knowledge">' + info + "</span>" : "") +
+        (hidden && !commonRisk ? '<small class="slotrisk">' + riskText + "</small>" : "") +
         "</" + tag + ">";
     }).join("") + "</div>";
-  return row +
+  const handNote = [
+    unmarkedHand ? "No clues on these cards" : "",
+    commonRisk ? (riskLabels[0] === "Copy-safe" ? "All slots copy-safe" : riskLabels[0] + " in each slot") : "",
+  ].filter(Boolean).join(" · ");
+  return row + (handNote ? '<p class="caption">' + handNote + "</p>" : "") +
     (exactSets.length
-      ? "<details><summary>Exact card possibilities for " + who(p) +
-        "</summary><ul>" + exactSets.join("") + "</ul></details>"
+      ? "<details><summary>Exact possibilities</summary><ul>" + exactSets.join("") + "</ul></details>"
       : "");
 }
 export function dealGuide(b: GameState, ctx: CardContext) {
@@ -204,11 +206,11 @@ export function dealGuide(b: GameState, ctx: CardContext) {
     next = b.t.map((v, i) => v === 5 ? null : suits[i] + " " + (v + 1)).filter(
       Boolean,
     );
-  let text = "<p><strong>Playing order and draw pile</strong><br>" + n +
-    " seats · " + size + " cards dealt to each · " + (50 - n * size) +
-    " cards in the starting deck. Play passes in this order: " + order +
-    ". Each player gets one more turn after the last card is drawn.</p><p>Next scoring cards: " +
-    (next.join(", ") || "all five stacks complete") + ".</p>";
+  let text = "<p><strong>Turn order</strong><br>" + n +
+    " players · " + size + " cards each · " + (50 - n * size) +
+    " in the starting deck.<br>" + order +
+    ". Each player gets one final turn after the last draw.</p><p>" +
+    (next.length ? "Stacks need " + next.join(", ") : "All stacks complete") + ".</p>";
   const known = ctx.possible[b.p].flatMap((list, i) =>
     list.every((c) => playable(b, c)) ? [i + 1] : []
   );
@@ -220,17 +222,17 @@ export function dealGuide(b: GameState, ctx: CardContext) {
       ).join(", ") || "no playable card"),
     ]
   );
-  text += "<p><b>Teammates’ cards that could score now</b><br>" +
+  text += "<p><b>Playable cards in sight</b><br>" +
     playableHands.join("<br>") + "</p><p><b>" + who(b.p) +
-    " · current hand</b><br>" +
+    " · known plays</b><br>" +
     (known.length
-      ? "Clues establish a scoring play in slot " + known.join(", ") + "."
-      : "No slot is proven playable by its clue marks alone.") +
+      ? "Ready slots: " + known.join(", ") + "."
+      : "None certain from the clues.") +
     "</p>";
   if (game.rules.coded) {
     const plan = sharedPlan(b, clueMasks(ctx.possible)),
       d = (plan.recipient - b.p + n) % n;
-    text +=
+    const explanation =
       "<p>The code targets the most uncertain slot that might be playable, breaking ties toward the oldest. It first groups cards by whether they can play now, have already scored, or are above the next rank. There are " +
       plan.base + " signals (" + Math.log2(plan.base).toFixed(2) +
       " bits per choice). Rank clues count clockwise from 0; colour clues start at " +
@@ -241,7 +243,7 @@ export function dealGuide(b: GameState, ctx: CardContext) {
       text += "<p><b>This turn:</b> signal " + plan.code + " means a " +
         (plan.type === "rank" ? "rank" : "colour") + " clue " + d + " seat" +
         (d === 1 ? "" : "s") + " clockwise to " + who(plan.recipient) +
-        ".</p><details><summary>See the groups for this deal</summary>" +
+        ".</p><details><summary>How the code works</summary>" + explanation +
         plan.entries.map((e) =>
           "<p>" + who(e.p) + " · slot " + (e.slot + 1) + "<br>" +
           e.groups.map((m, i) =>
@@ -253,7 +255,6 @@ export function dealGuide(b: GameState, ctx: CardContext) {
       text += "<p>No clue tokens remain. Play or discard this turn.</p>";
     }
   }
-  return '<details class="panel" ' +
-    (!game.log.length && !game.rules.human ? "open" : "") +
-    "><summary>This deal · " + n + " players</summary>" + text + "</details>";
+  return '<details class="panel">' +
+    "<summary>This deal · " + n + " players</summary>" + text + "</details>";
 }

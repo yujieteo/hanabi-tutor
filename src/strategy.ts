@@ -71,14 +71,14 @@ export function memoryMove(
   if (w.signal >= 0 && (own[w.signal] & ready)) {
     return result(
       ["play", w.signal],
-      "The player just before you gave a colour clue. Play its newest match now.",
+      "Play the newest card touched by the last colour clue.",
     );
   }
   const certain = own.findIndex((m) => (m & live) && !(m & live & ~ready));
   if (certain >= 0) {
     return result(
       ["play", certain],
-      "Everything this slot can hold is ready on a stack.",
+      "Every card this slot could hold fits a stack now.",
     );
   }
   const spare = own.findIndex((m) => (m & live) && !(m & live & ~spent));
@@ -89,7 +89,7 @@ export function memoryMove(
       if (i >= 0 && playable(w, w.h[next][i])) {
         return result(
           a,
-          "The newest card touched by this colour fits its stack. Your next teammate can score immediately.",
+          "Your next teammate can play the newest card of this colour.",
         );
       }
     }
@@ -101,7 +101,7 @@ export function memoryMove(
         if (w.loss[c] && d === 1 && r === 5) {
           return result(
             ["rank", r, seat],
-            "This teammate holds a reachable last copy. A number clue helps them keep it.",
+            "Each colour has only one five. Mark this one so your teammate can keep it.",
           );
         }
         if (!usefulRank && playable(w, c)) usefulRank = ["rank", r, seat];
@@ -111,20 +111,20 @@ export function memoryMove(
   if (w.k < 8 && spare >= 0) {
     return result(
       ["discard", spare],
-      "Every possible card in this slot is already played or blocked. Discard it to recover a clue.",
+      "Every possible card here is played or blocked. Discard it for a clue token.",
     );
   }
   if (usefulRank) {
     return result(
       usefulRank,
-      "This number identifies a card the stacks need. Its holder can play once their clues establish that it fits.",
+      "This number marks a card the stacks need. Its holder can play once they know it fits.",
     );
   }
   const safe = own.findIndex((m) => (m & live) && !(m & critical));
   if (w.k < 8 && safe >= 0) {
     return result(
       ["discard", safe],
-      "The discard pile and stacks show that no possible card here is a reachable last copy.",
+      "Discarding this card keeps every reachable rank in play.",
     );
   }
   if (w.k >= 4 && w.last !== 1) {
@@ -135,7 +135,7 @@ export function memoryMove(
         if (w.know[seat][i] & live & ~rankMasks[r]) {
           return result(
             ["rank", r, seat],
-            "Give fresh number information while the available discards could cost a last copy.",
+            "This number gives a teammate new information. Discarding could lose a last copy.",
           );
         }
       }
@@ -144,14 +144,14 @@ export function memoryMove(
   if (w.k === 8) {
     return result(
       ["rank", rank(w.h[next][0]), next],
-      "Clues are full. A number clue is a legal information move.",
+      "All eight clue tokens are available. Give a number clue.",
     );
   }
   const unmarked = own.findIndex((m) => m === allMask);
   const uncertain = own.findIndex((m) => m & live & ~critical);
   return result(
     ["discard", unmarked >= 0 ? unmarked : uncertain >= 0 ? uncertain : 0],
-    "There is no certain play or proven safe discard. Prefer an unmarked card, oldest first. A last copy can still be lost.",
+    "A discard could lose a last copy. Prefer the oldest unmarked card when you must take that risk.",
   );
 }
 export function memoryAdvice(): { a: Move; reason: string } {
