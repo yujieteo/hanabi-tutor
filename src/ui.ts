@@ -645,6 +645,7 @@ function render() {
     view = b.p,
     ctx = e ? e.context : {
       possible: game.possible,
+      literalPossible: game.literalPossible,
       discards: game.discards,
       lastSignal: game.lastSignal,
       relayTail: game.relayTail,
