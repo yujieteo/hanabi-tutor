@@ -81,7 +81,7 @@ export const matchedFiveCases: readonly PracticeCase[] = [
 export type PracticeRound = 0 | 1;
 const practiceRounds = [practiceCases, matchedFiveCases] as const;
 
-type ReviewHand = PersonalPracticeCase & { source: "game" | "alternative" | "sample" };
+type ReviewHand = PersonalPracticeCase & { reverseChoices: boolean; source: "game" | "alternative" | "sample" };
 export interface PracticeState {
   reviewHand?: ReviewHand;
   round: PracticeRound;
@@ -107,10 +107,11 @@ export function initialReviewPractice(
   personal: PersonalPracticeCase | null,
   selectedIndex: number | null = null,
 ): PracticeState {
+  const reverseChoices = Math.random() < 0.5;
   if (personal) {
     return {
       ...initialPractice(),
-      reviewHand: { ...personal, source: selectedIndex !== null && personal.turn !== selectedIndex + 1 ? "alternative" : "game" },
+      reviewHand: { ...personal, reverseChoices, source: selectedIndex !== null && personal.turn !== selectedIndex + 1 ? "alternative" : "game" },
     };
   }
   const sample = practiceCases[1];
@@ -118,6 +119,7 @@ export function initialReviewPractice(
     ...initialPractice(),
     reviewHand: {
       ...sample,
+      reverseChoices,
       source: "sample",
       players: 3,
       clues: 0,
@@ -272,6 +274,7 @@ export function practiceView(state: PracticeState): string {
   const choices: Choice[] = introductory && first
     ? [1, "keep"]
     : deal.cards.map((card) => card.slot);
+  if (review?.reverseChoices) choices.reverse();
   const cards = choices.map((slot) => {
     const card = deal.cards.find((v) => v.slot === slot);
     const title = slot === "keep" ? "Keep slot 1" : "Discard slot " + slot;

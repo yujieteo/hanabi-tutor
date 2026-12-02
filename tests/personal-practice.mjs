@@ -115,3 +115,27 @@ test("review explains the safe alternative only after the learner commits", () =
     assert.ok(!details.includes(safe.explanation));
   }
 });
+
+test("either replay choice can appear first without changing the original slots or grade", (t) => {
+  const random = t.mock.method(Math, "random", () => 0);
+  const order = state => [...practiceView(state).matchAll(/data-click="practice-card" data-slot="(\d+)"/g)]
+    .map(match => Number(match[1]));
+  for (const hand of [null, createPersonalPractice([witness], 0)]) {
+    for (const roll of [0, 0.5]) {
+      random.mock.mockImplementation(() => roll);
+      const initial = initialReviewPractice(hand);
+      const { cards, safeSlot } = initial.reviewHand;
+      const expected = cards.map(card => card.slot);
+      if (roll < 0.5) expected.reverse();
+      assert.deepEqual(order(initial), expected);
+      random.mock.mockImplementation(() => { throw Error("Rerolled during the exercise"); });
+      for (const slot of expected) {
+        const selected = choosePracticeCard(initial, slot);
+        const graded = commitPractice(selected);
+        assert.deepEqual(order(selected), expected);
+        assert.deepEqual(order(graded), expected);
+        assert.equal(graded.correctCount, Number(slot === safeSlot));
+      }
+    }
+  }
+});
