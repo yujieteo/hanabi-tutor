@@ -190,6 +190,32 @@ function discardChoice(w: Simulation, copies: number[], unseen: number, spent: n
   return { slot, safe: lowestRisk === 0 };
 }
 
+// Both seats must be able to see the follow-up from the clue marks. The
+// current player's hidden hand cannot eliminate possibilities for this test.
+function playThatSetsUpNext(w: Simulation, slots: number[], unseen: number, ready: number): number {
+  const next = (w.p + 1) % w.h.length;
+  const common = liveMask(unseenCopies(w, next));
+  const nextHand = w.know[next].map((mask) => mask & common);
+  const hasSurePlay = (playableMask: number) =>
+    nextHand.some((mask) => mask !== 0 && !(mask & ~playableMask));
+  if (hasSurePlay(ready)) return slots[0];
+
+  for (const slot of slots) {
+    let possible = w.know[w.p][slot] & unseen & ready;
+    if (!possible) continue;
+    // An ambiguous sure play sets up the next seat only if every possible
+    // scoring identity leaves that seat a sure play.
+    while (possible) {
+      const card = 31 - Math.clz32(possible & -possible);
+      const after = (ready & ~(1 << card)) | (rank(card) < 5 ? 1 << (card + 1) : 0);
+      if (!hasSurePlay(after)) break;
+      possible &= possible - 1;
+    }
+    if (!possible) return slot;
+  }
+  return slots[0];
+}
+
 interface HumanDecision {
   a: Move;
   reason: string;
@@ -216,11 +242,16 @@ export function memoryMove(
     return result(["play", w.signal], "The last clue asked you to play this card.");
   }
   const end = w.last >= 1 ? endPlayOdds(copies, own, ready) : null;
-  const certain = own.findIndex((m, i) =>
-    end ? end[i] >= 1 - 1e-10 : Boolean(m & unseen) && !(m & unseen & ~ready)
-  );
-  if (certain >= 0) {
-    return result(["play", certain], "The clues and visible cards leave only scoring possibilities.");
+  const sureSlots = own.flatMap((mask, i) => {
+    const certain = end ? end[i] >= 1 - 1e-10 : Boolean(mask & unseen) && !(mask & unseen & ~ready);
+    return certain ? [i] : [];
+  });
+  if (sureSlots.length) {
+    const first = sureSlots[0];
+    const slot = sureSlots.length > 1 && w.last !== 1 ? playThatSetsUpNext(w, sureSlots, unseen, ready) : first;
+    return result(["play", slot], slot === first
+      ? "The clues and visible cards leave only scoring possibilities."
+      : "Several cards can score. This one also gives the next player a certain play from their clues.");
   }
   if (w.last === 1 && w.f >= 2 && end && Math.max(...end) > 0) {
     return result(
