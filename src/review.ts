@@ -501,7 +501,7 @@ export function oddsText(
   return text;
 }
 
-function liveReviewSeat(): number {
+export function liveReviewSeat(): number {
   return game.ended ? game.logSeat : game.s.p;
 }
 

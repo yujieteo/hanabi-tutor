@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { initialTactics, chooseTactic, nextTactic, reviewTactic, tacticsView, type TacticsState } from "./tactics.js";
-import {createPersonalPractice} from "./personal-practice.js";
+import { initialTactics, chooseTactic, nextTactic, reviewTactic, tacticsComplete, tacticsView, type TacticsState } from "./tactics.js";
+import { createPersonalPractice, type PersonalPracticeCase } from "./personal-practice.js";
 import { initialReviewPractice, choosePracticeCard, commitPractice, initialPractice, nextPractice, practiceView, type PracticeRound, type PracticeState } from "./transfer.js";
 import { initEngine } from "./engine.js";
 import type {
@@ -46,6 +46,7 @@ import {
   drawBudget,
   eventMarker,
   latestMoveInspector,
+  liveReviewSeat,
   moveLog,
   oddsText,
   pileView,
@@ -560,7 +561,14 @@ let practice: PracticeState | null = null;
 const tacticsKey = "hanabi-tactics-v1";
 let savedTactics: string | null = null;
 let tactics: TacticsState | null = null;
+let tacticsHand: PersonalPracticeCase | null = null;
 let tableNeedsUpdate = false;
+
+function currentPlayersExercise(): PersonalPracticeCase | null {
+  const seat = liveReviewSeat();
+  if (botSeat(seat) || (!game.ended && (game.curtain || game.autoPicking))) return null;
+  return createPersonalPractice(game.log, seat, game.ended ? explicitReviewIndex : null);
+}
 
 function updateTactics(state: TacticsState, focusId: string): void {
   const panel = document.getElementById("discard-practice");
@@ -568,14 +576,17 @@ function updateTactics(state: TacticsState, focusId: string): void {
   tactics = state;
   savedTactics = JSON.stringify(state);
   try { window.localStorage.setItem(tacticsKey, savedTactics); } catch { /* Resume in memory. */ }
-  panel.innerHTML = tacticsView(state);
+  tacticsHand = tacticsComplete(state) ? currentPlayersExercise() : null;
+  panel.setAttribute("aria-labelledby", "tactic-title");
+  panel.innerHTML = tacticsView(state, tacticsHand?.turn);
   document.getElementById(focusId)?.focus();
 }
 
 function showPractice(focusId: string): void {
   const panel = document.getElementById("discard-practice");
   if (!panel || !practice) return;
-  panel.innerHTML = practiceView(practice);
+  panel.setAttribute("aria-labelledby", "practice-title");
+  panel.innerHTML = practiceView(practice, tactics !== null);
   const reason = document.getElementById("practice-reason");
   if (reason instanceof HTMLInputElement) reason.value = practice.reason;
   document.getElementById(focusId)?.focus();
@@ -599,7 +610,7 @@ function openPractice(mode: "discard" | "tactics"): void {
   }
   practice = game.ended
     ? initialReviewPractice(
-      game.logSeat < game.humanCount ? createPersonalPractice(game.log, game.logSeat, explicitReviewIndex) : null,
+      currentPlayersExercise(),
       explicitReviewIndex,
     )
     : initialPractice(nextPracticeRound);
@@ -608,6 +619,12 @@ function openPractice(mode: "discard" | "tactics"): void {
 function closePractice(): void {
   const table = document.getElementById("paused-table");
   if ((!practice && !tactics) || !table) return;
+  if (practice && tactics) {
+    practice = null;
+    updateTactics(tactics, "tactic-personal");
+    return;
+  }
+  tacticsHand = null;
   const entryId = tactics ? "open-tactics" : "try-discard";
   tactics = null;
   practice = null;
@@ -889,6 +906,11 @@ function connectControls(): void {
     },
     "tactic-review"() {
       if (tactics) updateTactics(reviewTactic(tactics), "tactic-title");
+    },
+    "tactic-personal"() {
+      if (!tactics || !tacticsHand || practice) return;
+      practice = initialReviewPractice(tacticsHand, game.ended ? explicitReviewIndex : null);
+      showPractice("practice-title");
     },
     "tactic-restart"() {
       if (tactics) updateTactics(initialTactics(), "tactic-title");
