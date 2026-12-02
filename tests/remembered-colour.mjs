@@ -11,7 +11,7 @@ import { initialReviewPractice, practiceView, commitPractice, choosePracticeCard
 
 import { createPersonalPractice } from "../dist/personal-practice.js";
 
-import { cardRow } from "../dist/table.js";
+import { cardRow, teammateDiscardKnowledge } from "../dist/table.js";
 import { compareMoves, rankPair, reviewLessons } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
@@ -315,4 +315,30 @@ test("a teammate can deduce a ready Green 4 using only cards both seats can see"
   // Moving that same face between the hidden hand and deck changes no shared evidence.
   [state.h[0][0],state.d[0]] = [state.d[0],state.h[0][0]];
   assert.equal(slot(), ambiguous);
+});
+
+test("a clue giver can distinguish known discard safety, a duplicate, and an unknown last copy", t => {
+  let seed;
+  t.mock.method(Math, "random", () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  game.players = 3;
+  game.humanCount = 1;
+  game.strategyMode = "human";
+  game.rules = seatGuidelines(3, "human");
+  game.useSignal = true;
+  game.botLevel = "best";
+  for (const [deal,turn,seat,slot,expected] of [
+    [1,4,1,0,""], [1,4,2,1,"Bea knows discarding this card keeps every reachable rank in play."],
+    [1,22,1,3,"Alex knows this slot holds a needed last copy."],
+    [5,10,1,1,"Alex can tell another Red 4 would survive a discard."],
+  ]) {
+    seed = deal;
+    start();
+    while (game.log.length < turn - 1) act(chooseBot());
+    const board = structuredClone(game.s), ctx = snapshot();
+    assert.equal(teammateDiscardKnowledge(board,ctx,seat,slot),expected);
+    [board.h[0][0],board.d[0]] = [board.d[0],board.h[0][0]];
+    assert.equal(teammateDiscardKnowledge(board,ctx,seat,slot),expected);
+    board.last = seat + 1; // The recipient would be the last player to act.
+    assert.equal(teammateDiscardKnowledge(board,ctx,seat,slot),"");
+  }
 });
