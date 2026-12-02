@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { act, chooseBot, game, initEngine, over, seatGuidelines, start } from "../dist/core.js";
+import { act, chooseBot, game, initEngine, moves, next, over, score, seatGuidelines, start } from "../dist/core.js";
 import { createPersonalPractice, emptyPracticeHistory, recordPractice } from "../dist/personal-practice.js";
 
 import { choosePracticeCard, commitPractice, initialReviewPractice, initialRiskExample, nextRiskExample, practiceView } from "../dist/transfer.js";
@@ -219,15 +219,34 @@ test("moving slots or reordering possible faces cannot reintroduce a graded deci
   assert.equal(elsewhere.decisions.size, count + 1);
 });
 
-function humanReplay(seed, t) {
+function humanReplay(seed, t, players = 2) {
   t.mock.method(Math, "random", () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32));
-  game.players = 2;
+  game.players = players;
   game.strategyMode = "human";
-  game.rules = seatGuidelines(2, "human");
+  game.rules = seatGuidelines(players, "human");
   game.useSignal = true;
   start();
   while (!over(game.s)) act(chooseBot());
   return game.log;
+}
+
+for (const [players, seed] of [[2, 3], [3, 1], [4, 3], [5, 2]]) {
+  test(`every final discard banks the same score at a ${players}-player table`, t => {
+    const replay = humanReplay(seed, t, players);
+    const last = replay.at(-1), state = last.context.s;
+    assert.equal(state.last, 1);
+    const discards = moves(state).filter(move => move[0] === "discard");
+    assert.ok(discards.length >= 2);
+    for (const move of discards) {
+      const result = next(state, move);
+      assert.ok(over(result));
+      assert.equal(score(result), score(state));
+    }
+    assert.equal(createPersonalPractice([last], state.p, 0), null);
+    const earlier = createPersonalPractice(replay, state.p, replay.length - 1);
+    assert.ok(earlier && earlier.turn < replay.length);
+    assert.notEqual(replay[earlier.turn - 1].context.s.last, 1);
+  });
 }
 
 test("the less frequent loss can cost more points on a real two-risk turn", t => {
