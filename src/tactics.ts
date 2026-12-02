@@ -7,7 +7,7 @@ type TacticCard = [colour: string, rank: number];
 
 interface Hand {
   cards?: TacticCard[];
-  receivedClue?: { colour: string; matches: boolean[] };
+  receivedClue?: { colour: string; matches: boolean[]; selectSlot?: boolean };
   choiceFaces?: [TacticCard[], TacticCard[]];
   slotLabels?: boolean;
   equallyLikely?: boolean;
@@ -161,7 +161,7 @@ const tactics: Tactic[] = [
     hands: [
       {
         facts: "Your teammate clues Red. The red stack needs a 2.",
-        receivedClue: { colour: "Red", matches: [true, false, true, false] },
+        receivedClue: { colour: "Red", matches: [true, false, true, false], selectSlot: true },
         question: "Which slot are you being asked to play?",
         choices: ["Slot 1", "Slot 3"], correct: 1,
         hint: "Read the marked slots from left to right.",
@@ -322,6 +322,28 @@ const lastFuse: Tactic = {
   ],
 };
 
+// These optional hands use indices 4–5 in the clue skill, beyond its ordinary review hand.
+const firstRememberedHand = 4;
+const rememberedColourHands: Hand[] = [
+  {
+    facts: "Red needed a 2 when you were clued Red. Before your turn, the next player played Red 2. You have room for a clue token.",
+    receivedClue: { colour: "Red", matches: [true, false, true, false, false] },
+    question: "What do you do with slot 3 now?",
+    choices: ["Play slot 3", "Discard slot 3"], correct: 1,
+    hint: "Remember which rank Red needed when the clue was given.",
+    reason: "The clue pointed to Red 2. The other player built that rank, so discarding yours safely recovers a clue.",
+  },
+  {
+    facts: "Red needed a 2 when you were clued Red. Before your turn, the next player played Blue 2. You have room for a clue token.",
+    receivedClue: { colour: "Red", matches: [true, false, true, false, false] },
+    question: "What do you do with slot 3 now?",
+    choices: ["Play slot 3", "Discard slot 3"], correct: 0,
+    hint: "Check which stack changed after your clue.",
+    reason: "Only Blue advanced. The agreement pointed to Red 2, and Red still needs that card.",
+  },
+];
+const rememberedColourRule = "With this three-player agreement, you can clue anyone. The rightmost card touched by a colour clue is the rank that colour needs when clued.";
+
 export interface TacticsState {
   level: number;
   hand: number;
@@ -355,6 +377,28 @@ function currentSkill(state: TacticsState) {
   return state.endgameActive ? endgame : tactics[skillIndex(state)];
 }
 
+function inRememberedColour(state: TacticsState): boolean {
+  return state.level === 3 && !state.reviewing && !inExtension(state) &&
+    state.hand >= firstRememberedHand && state.hand < firstRememberedHand + rememberedColourHands.length;
+}
+
+function currentHand(state: TacticsState): Hand {
+  return inRememberedColour(state) ? rememberedColourHands[state.hand - firstRememberedHand] : currentSkill(state).hands[state.hand];
+}
+
+function canTryRememberedColour(state: TacticsState): boolean {
+  return state.level === 3 && !state.reviewing && !inExtension(state) && state.hand === 0 &&
+    isCorrect(state, tactics[3].hands[0]);
+}
+
+export function startRememberedColour(state: TacticsState): TacticsState {
+  return canTryRememberedColour(state) ? freshHand(state, firstRememberedHand) : state;
+}
+
+export function leaveRememberedColour(state: TacticsState): TacticsState {
+  return inRememberedColour(state) ? freshHand(state, 1) : state;
+}
+
 function isCorrect(state: TacticsState, hand: Hand): boolean {
   return state.choice === (state.flipped ? 1 - hand.correct : hand.correct);
 }
@@ -380,7 +424,7 @@ export function initialTactics(saved?: string | null): TacticsState {
       const validHand = extension ? s.hand >= 0 && s.hand < extension.hands.length &&
         (!endgameActive || s.hand < 3 || endgameCompleted) : reviewing
         ? s.level === tactics.length && validMisses && missed.length > 0 && s.hand >= 1 && s.hand <= 3
-        : s.level === tactics.length ? s.hand === 0 && s.choice === null : s.hand >= 0 && s.hand < 3;
+        : s.level === tactics.length ? s.hand === 0 && s.choice === null : (s.hand >= 0 && s.hand < 3) || inRememberedColour(s);
       if (Number.isInteger(s.level) && s.level >= 0 && s.level <= tactics.length &&
           Number.isInteger(s.hand) && validHand && validEndgame && validFuse && validMisses && typeof reviewing === "boolean" &&
           (s.choice === null || s.choice === 0 || s.choice === 1) &&
@@ -426,7 +470,7 @@ export function chooseTactic(state: TacticsState, choice: number): TacticsState 
   const level = skillIndex(state), skill = currentSkill(state);
   if (!skill || state.choice !== null || (choice !== 0 && choice !== 1)) return state;
   const answered = { ...state, choice };
-  if (!inExtension(state) && !isCorrect(answered, skill.hands[state.hand]) && !state.missed.includes(level)) {
+  if (!inExtension(state) && !inRememberedColour(state) && !isCorrect(answered, currentHand(state)) && !state.missed.includes(level)) {
     answered.missed = [...state.missed, level];
   }
   return answered;
@@ -435,7 +479,11 @@ export function chooseTactic(state: TacticsState, choice: number): TacticsState 
 export function nextTactic(state: TacticsState): TacticsState {
   const skill = currentSkill(state);
   if (!skill || state.choice === null) return state;
-  const correct = isCorrect(state, skill.hands[state.hand]);
+  const correct = isCorrect(state, currentHand(state));
+  if (inRememberedColour(state)) {
+    if (!correct) return { ...state, choice: null };
+    return state.hand === firstRememberedHand ? freshHand(state, state.hand + 1) : leaveRememberedColour(state);
+  }
   if (state.reviewing && correct) return freshHand({ ...state, reviewing: false, missed: state.missed.slice(1) }, 0);
   if (state.hand === 0) return correct ? freshHand(state, 1) : { ...state, choice: null };
   if (correct && state.fuseActive) {
@@ -504,7 +552,8 @@ function clueHandView(state: TacticsState, hand: Hand): string {
     const card = ' class="tactic-hand-card" aria-label="' + label + '"';
     const face = '<span class="tactic-slot">' + slot + '</span><span class="tactic-face" data-tone="' +
       shade(suit, "?") + '"><span class="tactic-colour">' + mark + '</span> <span class="tactic-rank">?</span></span>';
-    if (!marked) return '<li><span role="img"' + card + '>' + face + '</span></li>';
+    if (!marked || !received.selectSlot) return '<li><span role="img"' + card + (marked ? ' data-marked="true"' : '') + '>' +
+      face + (marked ? '<span class="tactic-mark">Clued</span>' : '') + '</span></li>';
     const answer = hand.choices.indexOf(slot);
     return '<li><button type="button"' + card + ' data-marked="true"' + choiceAttributes(state, state.flipped ? 1 - answer : answer) +
       '>' + face + '<span class="tactic-mark">Clued</span></button></li>';
@@ -538,13 +587,14 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
       (exhausted ? '<p>You’ve checked the available discards from this game.</p>' : '<p>You solved a check for each skill.</p>') + review + personal + fuse + extension + close +
       '<button class="btn" data-click="tactic-restart">Practise again</button>';
   }
-  const hand = skill.hands[state.hand], answered = state.choice !== null;
-  const title = '<h2 id="tactic-title" tabindex="-1">' + skill.title + '</h2>';
+  const hand = currentHand(state), answered = state.choice !== null;
+  const remembering = inRememberedColour(state);
+  const title = '<h2 id="tactic-title" tabindex="-1">' + (remembering ? 'Remember a colour clue' : skill.title) + '</h2>';
   const table = state.endgameActive && state.hand >= 3 ? "Five players" : "Two players";
-  const progress = inExtension(state) ? '<p>' + table + ' · ' + (state.hand === 0 ? 'Guided hand' : 'Your check') + '</p>' :
+  const progress = remembering ? '<p>Three players · ' + (state.hand === firstRememberedHand ? 'Guided hand' : 'Your check') + '</p>' : inExtension(state) ? '<p>' + table + ' · ' + (state.hand === 0 ? 'Guided hand' : 'Your check') + '</p>' :
     state.reviewing ? '<p>Review hand</p>' : '<p>Tactic ' + (state.level + 1) + ' of ' + tactics.length + ' · ' +
     (state.hand === 0 ? 'Guided hand' : 'Your check') + '</p>';
-  const rule = state.hand === 0 ? '<p>' + skill.rule + '</p>' : level === 3
+  const rule = remembering ? (state.hand === firstRememberedHand ? '<p>' + rememberedColourRule + '</p>' : '<details><summary>Table agreement</summary><p>' + rememberedColourRule + '</p></details>') : state.hand === 0 ? '<p>' + skill.rule + '</p>' : level === 3
     ? '<details><summary>Table agreement</summary><p>' + skill.rule + '</p></details>' : '';
   const choices = state.flipped ? [...hand.choices].reverse() : hand.choices;
   const buttons = choices.map((label, i) => {
@@ -564,22 +614,22 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
       copies.map(tacticFace).join('<span class="setup-or">or</span>') +
       '</span>' + (showOdds ? '<small class="setup-odds">Equally likely</small>' : '') + '</button>';
   }).join('');
-  const actions = hand.receivedClue ? '' :
+  const actions = hand.receivedClue?.selectSlot ? '' :
     '<div class="handrow practice-cards" role="group" aria-labelledby="tactic-question">' + buttons + '</div>';
   let feedback = '';
   if (answered) {
     const correct = isCorrect(state, hand);
     const playedExample = canTrySetup(state)
       ? '<details><summary>See a played example</summary><p>At 22 points, a Blue clue let the partner play Blue 4 and draw the last card. Red 5 and Blue 5 finished the game at 25. On the same deal, playing Red 5 first left the same bots at 24.</p></details>' : '';
-    const next = correct && state.reviewing ? 'Finish review' : correct ? (state.hand === 0 || (state.fuseActive && state.hand === 2) ? 'Try a new hand' :
+    const next = remembering ? (!correct ? 'Try again' : state.hand === firstRememberedHand ? 'Try a new hand' : 'Continue clue practice') : correct && state.reviewing ? 'Finish review' : correct ? (state.hand === 0 || (state.fuseActive && state.hand === 2) ? 'Try a new hand' :
       state.fuseActive ? 'Finish last fuse' : state.endgameActive ? 'Finish endgame' : state.level === tactics.length - 1 ? 'Finish tactics' : 'Next tactic') :
       state.hand === 0 ? 'Try again' : 'Try another hand';
-    const setup = canTrySetup(state) ? '<button class="btn" data-click="tactic-setup">Try a five-player hand</button>' : '';
+    const setup = canTryRememberedColour(state) ? '<button class="btn" data-click="tactic-remember">Try a three-player clue</button>' : canTrySetup(state) ? '<button class="btn" data-click="tactic-setup">Try a five-player hand</button>' : '';
     feedback = '<div class="practice-result"><h3 id="tactic-feedback" tabindex="-1">' +
       (correct ? 'Correct' : 'Look again') + '</h3><p>' + (correct ? hand.reason : hand.hint) +
       '</p>' + playedExample + '<button class="btn primary" data-click="tactic-next">' + next + '</button>' + setup + '</div>';
   }
-  const back = inExtension(state) ? '<button class="btn" data-click="tactic-endgame-back">Back to tactics</button>' : '';
+  const back = remembering && !(state.hand > firstRememberedHand && isCorrect(state, hand)) ? '<button class="btn" data-click="tactic-remember-back">Back to clue practice</button>' : inExtension(state) ? '<button class="btn" data-click="tactic-endgame-back">Back to tactics</button>' : '';
   const facts = hand.facts && hand.choiceFaces ? hand.facts.replace(/(Red|Yellow|Green|Blue|White) ([1-5])\b/g, "$1&nbsp;$2") : hand.facts;
   const copyFacts = hand.showUnseenCopies
     ? '<p>Your other slots are known. Your clues and visible cards leave the unseen copies shown, equally likely within each slot.</p>' : '';
