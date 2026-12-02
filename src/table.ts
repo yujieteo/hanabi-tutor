@@ -22,6 +22,14 @@ type CardContext = Pick<
   Snapshot,
   "discards" | "possible" | "lastSignal" | "relayTail"
 >;
+export function finalTurnOrder(b: GameState): string {
+  if (b.last < 0) return b.d.length === 1 ? "One card left to draw. Whoever draws it takes the last turn." : "";
+  if (b.last === 0) return "";
+  if (b.last === 1) return "Last turn · " + who(b.p);
+  const order = Array.from({ length: b.last }, (_, offset) => who((b.p + offset) % b.h.length));
+  return "Final " + b.last + " turns · " + order.join(", then ");
+}
+
 export function discardGuide() {
   const { risk, stock, own } = evaluate();
   const copyTable =
