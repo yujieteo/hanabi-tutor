@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { counts, game, initEngine, moves, next, over, rank, score, suit } from "../dist/core.js";
-import { finalTurnOrder } from "../dist/table.js";
+import { finalTurnOrder, lastDrawPreview } from "../dist/table.js";
 import { best, scoreBreakdown } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
@@ -86,6 +86,12 @@ test("the final order follows each legal turn through the last drawer at every t
       assert.match(finalTurnOrder(before), /Whoever draws it takes the last turn/);
       let s = next(before, ["discard", 0]);
       const ordered = Array.from({length: size}, (_, i) => (drawer + i + 1) % size);
+      const namesAfterDraw = ordered.map(p => "Player " + (p + 1)).join(", then ");
+      for (const action of ["play", "discard"]) {
+        assert.ok(lastDrawPreview(before, [action, 0]).includes(namesAfterDraw));
+      }
+      assert.match(lastDrawPreview(before, ["rank", 1, ordered[0]]), /leaves the last card in the deck/);
+      assert.equal(lastDrawPreview(s, ["play", 0]), "");
       for (let i = 0; i < size; i++) {
         const remaining = ordered.slice(i);
         assert.equal(s.p, remaining[0]);
