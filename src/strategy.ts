@@ -17,7 +17,7 @@ import {
   sharedClue,
 } from "./conventions.js";
 import { moves, playable } from "./engine.js";
-import { endPlayOdds } from "./probability.js";
+import { endPlayOdds, visitOrders } from "./probability.js";
 import { game } from "./state.js";
 import type { GameState, Move, Simulation } from "./types.js";
 
@@ -201,10 +201,19 @@ function playThatSetsUpNext(w: Simulation, slots: number[], unseen: number, read
   const nextHand = w.know[next].map((mask) => mask & common);
   const hasSurePlay = (playableMask: number) =>
     nextHand.some((mask) => mask !== 0 && !(mask & ~playableMask));
-  if (hasSurePlay(ready)) return slots[0];
+  let own = w.know[w.p];
+  if (w.last === 2 && w.d.length === 0) {
+    // With the deck empty the unseen copies are exactly our own hand, in unknown order.
+    // A play may consume the very rank the final teammate was ready to play.
+    const possible = own.map(() => 0);
+    visitOrders(unseenCopies(w, w.p), own, hand => {
+      hand.forEach((card, i) => { possible[i] |= 1 << card; });
+    });
+    own = possible;
+  } else if (hasSurePlay(ready)) return slots[0];
 
   for (const slot of slots) {
-    let possible = w.know[w.p][slot] & unseen & ready;
+    let possible = own[slot] & unseen & ready;
     if (!possible) continue;
     // An ambiguous sure play sets up the next seat only if every possible
     // scoring identity leaves that seat a sure play.
@@ -220,8 +229,11 @@ function playThatSetsUpNext(w: Simulation, slots: number[], unseen: number, read
 }
 
 function clueBeforeLastDraw(w: Simulation, ownPlay: number, ready: number): Move | null {
-  if (w.h.length !== 2 || w.d.length !== 1 || w.k === 0) return null;
-  const partner = 1 - w.p;
+  if (w.d.length !== 1 || w.k === 0) return null;
+  const partner = (w.p + 1) % w.h.length;
+  // Other seats act before us after the draw. They could score a duplicate first.
+  if (w.h.some((hand, seat) => seat !== partner && seat !== w.p &&
+    hand.some(card => ownPlay & (1 << card)))) return null;
   const visible = liveMask(unseenCopies(w, partner));
   if (w.know[partner].some(mask => (mask & visible) && !(mask & visible & ~ready))) return null;
   for (const colour of new Set(w.h[partner].map(suit))) {

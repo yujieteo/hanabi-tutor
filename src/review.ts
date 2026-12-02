@@ -439,6 +439,12 @@ export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = tru
       return "What did the last play clue ask you to do?";
     }
     if (action === "play") {
+      if (game.s.last === 2 && row.focusRated && row.focusExact && row.certainPlay && !row.focusRestriction &&
+        humanMove[0] === "play" && evaluate().rows.some(other =>
+          other.a[0] === "play" && other.a[1] === humanMove[1] && other.certainPlay && !other.focusRestriction &&
+          other.focusRated && other.focusExact && other.focus > row.focus + 1e-9)) {
+        return "Both plays score. Which leaves your teammate a play on the final turn?";
+      }
       if (playOdds === undefined || playOdds >= 1 - 1e-10) return "";
       if (finalPlan === "clue") {
         return "Could a clue set up a point for the teammate taking the last turn?";
