@@ -42,6 +42,32 @@ export function lastDrawPreview(b: GameState, move: Move): string {
     turnNames(b.p + 1, b.h.length, b.h.length) + ".";
 }
 
+export function clueKnowledgePreview(b: GameState, move: Move, literalPossible: Snapshot["literalPossible"]): string {
+  const [type, value, seat] = move;
+  if ((type !== "rank" && type !== "color") || seat === undefined || seat === b.p || b.k <= 0) return "";
+  const hand = b.h[seat], known = literalPossible[seat];
+  const property = type === "rank" ? rank : suit;
+  if (!hand || known?.length !== hand.length || !hand.some(card => property(card) === value)) return "";
+  const learns: string[] = [], rulesOut: string[] = [];
+  hand.forEach((card, index) => {
+    // Only the public match matters. The other attribute on the face stays private.
+    const matches = property(card) === value;
+    if (known[index].some(face => (property(face) === value) !== matches)) {
+      (matches ? learns : rulesOut).push(String(index + 1));
+    }
+  });
+  const attribute = type === "rank" ? "rank " + value : suits[value];
+  const list = new Intl.ListFormat("en", { type: "conjunction" });
+  const slots = (items: string[]) => (items.length === 1 ? "slot " : "slots ") + list.format(items);
+  const changes = [
+    learns.length ? "Learns " + attribute + " in " + slots(learns) + "." : "",
+    rulesOut.length ? "Rules out " + attribute + " in " + slots(rulesOut) + "." : "",
+  ].filter(Boolean);
+  const explanation = changes.length ? changes.join(" ") :
+    "These clue marks are already known. Your table agreement may still give the clue meaning.";
+  return '<section class="clue-knowledge" aria-label="What the recipient learns"><p><b>Recipient’s clue marks</b> · ' + explanation + '</p></section>';
+}
+
 export function discardGuide() {
   const { risk, stock, own } = evaluate();
   const copyTable =
