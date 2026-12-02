@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Learn Hanabi one move at a time, with friends or bots.">
+  <title>Hanabi Tutor</title>
+  <link rel="stylesheet" href="./tutor.css">
+  <script defer src="./start.js?v=9d2702b18d0cfa9e" data-game="./game.js?v=5e330f20a4b1a08d"></script>
+</head>
+<body>
+  <a class="skip-game" href="#app">Skip to game</a>
+  <header><h1>Hanabi Tutor</h1></header>
+  <main>
+    <div id="app" tabindex="-1"><p role="status" id="dealing">Dealing cards…</p><a id="retry-deal" href="?retry=1">Reload game</a></div>
+    <noscript>Enable JavaScript to play.</noscript>
+  </main>
+  <footer>
+    <nav aria-label="About Hanabi Tutor">
+      <a href="https://teoyujie.org/essays/hanabi-tutor/">Read the lesson</a>
+      <a href="https://github.com/yujieteo/hanabi-tutor">Source code</a>
+      <a href="./LICENSE.txt">GPL-3.0</a>
+    </nav>
+  </footer>
+</body>
+</html>
