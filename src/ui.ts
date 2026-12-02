@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { initialTactics, chooseTactic, nextTactic, reviewTactic, tacticsComplete, tacticsView, type TacticsState } from "./tactics.js";
+import { initialTactics, chooseTactic, nextTactic, reviewTactic, startEndgame, leaveEndgame, tacticsComplete, tacticsView, type TacticsState } from "./tactics.js";
 import { createPersonalPractice, emptyPracticeHistory, recordPractice, type PracticeHistory, type PersonalPracticeCase } from "./personal-practice.js";
 import { initialReviewPractice, choosePracticeCard, commitPractice, initialPractice, nextPractice, practiceView, type PracticeRound, type PracticeState } from "./transfer.js";
 import { initEngine } from "./engine.js";
@@ -906,6 +906,12 @@ function connectControls(): void {
     },
     "tactic-next"() {
       if (tactics) updateTactics(nextTactic(tactics), "tactic-title");
+    },
+    "tactic-endgame"() {
+      if (tactics) updateTactics(startEndgame(tactics), "tactic-title");
+    },
+    "tactic-endgame-back"() {
+      if (tactics) updateTactics(leaveEndgame(tactics), "tactic-endgame");
     },
     "tactic-review"() {
       if (tactics) updateTactics(reviewTactic(tactics), "tactic-title");

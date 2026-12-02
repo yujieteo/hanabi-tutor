@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseTactic, initialTactics, nextTactic, reviewTactic, tacticsView } from "../dist/tactics.js";
+import { readFile } from "node:fs/promises";
+import { initEngine, next, over, score } from "../dist/engine.js";
+import { chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, leaveEndgame, tacticsView } from "../dist/tactics.js";
 
 // Expected actions come from the stacks, public copy counts and table agreement
 // in each position. Match the card or clue so button order can change.
@@ -235,4 +237,91 @@ test("the course offers a real game turn only on its completion screen", () => {
   for (const active of [initialTactics(), reviewTactic(completed)]) {
     assert.doesNotMatch(tacticsView(active, 17), /data-click="tactic-personal"/);
   }
+});
+
+test("legacy progress retains the core course, submitted answer and missed skills", () => {
+  const legacy = [
+    { level: 0, hand: 0, choice: null, flipped: true, missed: [], reviewing: false },
+    { level: 3, hand: 0, choice: 0, flipped: true, missed: [2], reviewing: false },
+    { level: 5, hand: 0, choice: null, flipped: false, missed: [2], reviewing: false },
+    { level: 5, hand: 3, choice: 1, flipped: false, missed: [2], reviewing: true },
+  ];
+  for (const saved of legacy) {
+    const restored = initialTactics(JSON.stringify(saved));
+    assert.deepEqual(restored, { ...saved, endgameActive: false, endgameCompleted: false });
+    const mayEnter = saved.level === 5 && !saved.reviewing;
+    assert.equal(tacticsView(restored).includes('data-click="tactic-endgame"'), mayEnter);
+    assert.equal(startEndgame(restored).endgameActive, mayEnter);
+  }
+});
+
+test("endgame practice stays optional and passes only on a correct independent check", () => {
+  const core = finishCourse(true);
+  let state = resume(startEndgame(core));
+  assert.equal(state.endgameActive, true);
+  assert.equal(state.endgameCompleted, false);
+  assert.equal(state.hand, 0);
+  assert.deepEqual(reviewTactic(state), state);
+  assert.deepEqual(leaveEndgame(state).missed, core.missed);
+  assert.equal(leaveEndgame(state).endgameActive, false);
+  assert.match(tacticsView(state), /only five|other stacks are finished/i);
+  const guidedAnswer = option(state, "Clue 5");
+  const wrong = resume(chooseTactic(state, 1 - guidedAnswer));
+  assert.match(tacticsView(wrong), />Look again</);
+  state = nextTactic(wrong);
+  assert.equal(state.hand, 0);
+  state = resume(nextTactic(chooseTactic(state, option(state, "Clue 5"))));
+  assert.equal(state.hand, 1);
+  const correct = option(state, "Play Red 4");
+  const direct = resume(nextTactic(chooseTactic(state, correct)));
+  assert.equal(direct.endgameCompleted, true);
+  state = resume(nextTactic(chooseTactic(state, 1 - correct)));
+  assert.equal(state.endgameActive, true);
+  assert.equal(state.endgameCompleted, false);
+  assert.equal(state.hand, 2);
+  assert.match(tacticsView(state), /only five|other stacks are finished/i);
+  state = resume(nextTactic(chooseTactic(state, option(state, "Clue 5"))));
+  assert.equal(state.endgameActive, false);
+  assert.equal(state.endgameCompleted, true);
+  assert.equal(state.level, core.level);
+  assert.deepEqual(state.missed, core.missed);
+  assert.match(tacticsView(state), /Replay the endgame/);
+  assert.equal(leaveEndgame(startEndgame(state)).endgameCompleted, true);
+});
+
+test("the rules engine reproduces the draw and final-turn order in all three endgame hands", async () => {
+  await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
+  // Cards are zero-based, in groups of five ordered Red, Yellow, Green, Blue, White.
+  const guided = { p: 0, h: [[4, 0, 5, 10, 15], [14, 1, 6, 11, 16]], d: [20],
+    t: [4, 5, 4, 5, 5], k: 1, f: 3, last: -1 };
+  const clue = next(guided, ["rank", 5, 1]);
+  assert.deepEqual([clue.p, clue.d.length, clue.last], [1, 1, -1]);
+  const greenFive = next(clue, ["play", 0]);
+  assert.deepEqual([greenFive.p, greenFive.d.length, greenFive.last, score(greenFive)], [0, 0, 2, 24]);
+  assert.equal(score(next(greenFive, ["play", 0])), 25);
+  // Playing first leaves the partner's only remaining turn before we can clue them.
+  const redFirst = next(guided, ["play", 0]);
+  const partnerTurn = next(redFirst, ["discard", 1]);
+  const lateClue = next(partnerTurn, ["rank", 5, 1]);
+  assert.equal(score(lateClue), 24);
+  assert.equal(over(lateClue), true);
+
+  // After the partner draws last, our Red 4 unlocks their already known Red 5.
+  const setup = { ...guided, h: [[3, 0, 5, 10, 15], [4, 1, 6, 11, 16]],
+    t: [3, 5, 5, 5, 5], d: [], last: 2 };
+  const redFour = next(setup, ["play", 0]);
+  assert.deepEqual([redFour.p, redFour.last, score(redFour)], [1, 1, 24]);
+  assert.equal(score(next(redFour, ["play", 0])), 25);
+  const clueInstead = next(setup, ["rank", 5, 1]);
+  assert.equal(score(next(clueInstead, ["play", 0])), 23);
+
+  // When only Blue 5 can score and lies in the partner's hand, they still get
+  // one turn to use our clue even though the deck is already empty.
+  const finish = { ...guided, h: [[0, 1, 5, 10, 15], [19, 2, 6, 11, 16]],
+    t: [5, 5, 5, 4, 5], d: [], last: 2 };
+  const blueClue = next(finish, ["rank", 5, 1]);
+  assert.deepEqual([blueClue.p, blueClue.last], [1, 1]);
+  assert.equal(score(next(blueClue, ["play", 0])), 25);
+  const discard = next(finish, ["discard", 0]);
+  assert.deepEqual([discard.p, discard.last, discard.k], [1, 1, 2]);
 });
