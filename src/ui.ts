@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { initialTactics, chooseTactic, nextTactic, tacticsView, type TacticsState } from "./tactics.js";
 import {createPersonalPractice} from "./personal-practice.js";
 import { initialReviewPractice, choosePracticeCard, commitPractice, initialPractice, nextPractice, practiceView, type PracticeRound, type PracticeState } from "./transfer.js";
 import { initEngine } from "./engine.js";
@@ -417,7 +418,8 @@ function backFromPreview(): void {
   (document.getElementById(previewOrigin) ||
     document.getElementById("your-move"))?.focus();
 }
-const practiceEntry = '<button class="btn" id="try-discard" data-click="practice-open">Try a discard</button>';
+const practiceEntry = '<button class="btn" id="try-discard" data-click="practice-open">Try a discard</button>' +
+  '<button class="btn" id="open-tactics" data-click="tactic-open">Tactics</button>';
 function suggestion(): string {
   if (game.pending || game.autoPicking) return "";
   return '<button id="suggest-move" class="btn" data-click="' +
@@ -555,7 +557,20 @@ try {
   // Private browsing can still rotate rounds during this visit.
 }
 let practice: PracticeState | null = null;
+const tacticsKey = "hanabi-tactics-v1";
+let savedTactics: string | null = null;
+let tactics: TacticsState | null = null;
 let tableNeedsUpdate = false;
+
+function updateTactics(state: TacticsState, focusId: string): void {
+  const panel = document.getElementById("discard-practice");
+  if (!panel) return;
+  tactics = state;
+  savedTactics = JSON.stringify(state);
+  try { window.localStorage.setItem(tacticsKey, savedTactics); } catch { /* Resume in memory. */ }
+  panel.innerHTML = tacticsView(state);
+  document.getElementById(focusId)?.focus();
+}
 
 function showPractice(focusId: string): void {
   const panel = document.getElementById("discard-practice");
@@ -565,14 +580,8 @@ function showPractice(focusId: string): void {
   if (reason instanceof HTMLInputElement) reason.value = practice.reason;
   document.getElementById(focusId)?.focus();
 }
-function openPractice(): void {
-  if (practice || game.autoPicking || game.curtain && !game.ended) return;
-  const exercise = game.ended
-    ? initialReviewPractice(
-      game.logSeat < game.humanCount ? createPersonalPractice(game.log, game.logSeat, explicitReviewIndex) : null,
-      explicitReviewIndex,
-    )
-    : initialPractice(nextPracticeRound);
+function openPractice(mode: "discard" | "tactics"): void {
+  if (practice || tactics || game.autoPicking || game.curtain && !game.ended) return;
   const root = tableRoot(), table = document.createElement("div");
   table.id = "paused-table";
   table.hidden = true;
@@ -580,23 +589,35 @@ function openPractice(): void {
   const panel = document.createElement("section");
   panel.id = "discard-practice";
   panel.className = "panel";
-  panel.setAttribute("aria-labelledby", "practice-title");
+  panel.setAttribute("aria-labelledby", mode === "tactics" ? "tactic-title" : "practice-title");
   root.append(table, panel);
-  practice = exercise;
   tableNeedsUpdate = false;
+  if (mode === "tactics") {
+    try { savedTactics = window.localStorage.getItem(tacticsKey) ?? savedTactics; } catch { /* Use session progress. */ }
+    updateTactics(initialTactics(savedTactics), "tactic-title");
+    return;
+  }
+  practice = game.ended
+    ? initialReviewPractice(
+      game.logSeat < game.humanCount ? createPersonalPractice(game.log, game.logSeat, explicitReviewIndex) : null,
+      explicitReviewIndex,
+    )
+    : initialPractice(nextPracticeRound);
   showPractice("practice-title");
 }
 function closePractice(): void {
   const table = document.getElementById("paused-table");
-  if (!practice || !table) return;
+  if ((!practice && !tactics) || !table) return;
+  const entryId = tactics ? "open-tactics" : "try-discard";
+  tactics = null;
   practice = null;
   tableRoot().replaceChildren(...Array.from(table.childNodes));
   if (tableNeedsUpdate) render();
   tableNeedsUpdate = false;
-  document.getElementById("try-discard")?.focus();
+  document.getElementById(entryId)?.focus();
 }
 function render() {
-  if (practice) { tableNeedsUpdate = true; return; }
+  if (practice || tactics) { tableNeedsUpdate = true; return; }
   const root = tableRoot(),
     e = game.ended && game.review !== null ? game.log[game.review] : null,
     b = e ? e.s : game.s,
@@ -857,7 +878,18 @@ function newGame(): void {
 function connectControls(): void {
   type Handler = (control: HTMLElement) => void;
   const handlers: Record<string, Handler> = {
-    "practice-open": openPractice,
+    "practice-open": () => openPractice("discard"),
+    "tactic-open": () => openPractice("tactics"),
+    "tactic-close": closePractice,
+    "tactic-choice"(el) {
+      if (tactics) updateTactics(chooseTactic(tactics, Number(el.dataset.choice)), "tactic-feedback");
+    },
+    "tactic-next"() {
+      if (tactics) updateTactics(nextTactic(tactics), "tactic-title");
+    },
+    "tactic-restart"() {
+      if (tactics) updateTactics(initialTactics(), "tactic-title");
+    },
     "practice-close": closePractice,
     "practice-card"(el) {
       if (!practice || practice.committed) return;
@@ -1027,7 +1059,7 @@ function connectControls(): void {
     },
   };
   document.addEventListener("keydown", (event) => {
-    if (practice) {
+    if (practice || tactics) {
       if (event.key === "Escape") { event.preventDefault(); closePractice(); }
       return;
     }
@@ -1060,6 +1092,7 @@ async function boot(): Promise<void> {
     await initEngine(new URL("./engine.wasm", import.meta.url));
     connectControls();
     newGame();
+    if (new URL(window.location.href).searchParams.get("mode") === "tactics") openPractice("tactics");
   } catch (error) {
     const root = tableRoot();
     root.setAttribute("role", "alert");
