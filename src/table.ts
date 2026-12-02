@@ -130,6 +130,27 @@ export function shade(col: number | null, num: number | "?") {
   const light = .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
   return fill.slice(1) + "-" + (light > .179 ? "dark" : "light");
 }
+function remainingCopies(b: GameState, ctx: Pick<CardContext, "discards">) {
+  return ctx.discards.map((gone, id) => counts[rank(id)] - gone - Number(rank(id) <= b.t[suit(id)]));
+}
+
+export function teammateDiscardKnowledge(b: GameState, ctx: Pick<CardContext, "discards" | "possible">,
+  seat: number, slot: number): string {
+  const offset = (seat - b.p + b.h.length) % b.h.length;
+  if (!offset || (b.last >= 0 && offset >= b.last - 1)) return "";
+  const remaining = remainingCopies(b, ctx);
+  const common = sharedUnseenCopies(remaining, b.h, b.p, seat);
+  const faces = ctx.possible[seat][slot].filter(id => common[id] > 0);
+  if (!faces.length) return "";
+  const stock = material(b.t, remaining);
+  if (faces.every(id => stock.loss[id] > 0)) return who(seat) + " knows this slot holds a needed last copy.";
+  if (faces.some(id => stock.loss[id] > 0)) return "";
+  if (faces.length === 1 && rank(faces[0]) > b.t[suit(faces[0])] && rank(faces[0]) <= stock.tops[suit(faces[0])]) {
+    return who(seat) + " can tell another " + name(faces[0]) + " would survive a discard.";
+  }
+  return who(seat) + " knows discarding this card keeps every reachable rank in play.";
+}
+
 export function cardRow(
   b: GameState,
   p: number,
@@ -147,10 +168,7 @@ export function cardRow(
   const instruction = interactive
     ? (hidden ? ' aria-description="Select a card to play or discard."' : ' aria-description="Select a card for clue options."')
     : "";
-  const rem = ctx.discards.map((n, id) =>
-      counts[rank(id)] - n - Number(rank(id) <= b.t[suit(id)])
-    ),
-    stock = material(b.t, rem);
+  const rem = remainingCopies(b, ctx), stock = material(b.t, rem);
   const common = hidden ? null : sharedUnseenCopies(rem, b.h, view, p);
   const exactSets: string[] = [];
   const unmarkedHand = ctx.possible[p].every((ids) => ids.length === 25);

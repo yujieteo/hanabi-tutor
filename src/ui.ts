@@ -57,6 +57,7 @@ import {
 } from "./review.js";
 import {
   cardRow,
+  teammateDiscardKnowledge,
   clueKnowledgePreview,
   dealGuide,
   discardGuide,
@@ -476,9 +477,12 @@ function cardActions(b: GameState, card: SelectedCard): string {
         "</small>";
     }
   }
-  return '<section class="card-actions" aria-labelledby="card-actions-title"><h3 id="card-actions-title" tabindex="-1">' +
-    decisionTitle(b, title) +
-    '</h3><div class="buttons card-action-buttons">' + choices +
+  const knowledge = own ? "" : teammateDiscardKnowledge(b, game, seat, slot);
+  const description = knowledge ? ' aria-describedby="recipient-discard-knowledge"' : "";
+  return '<section class="card-actions" aria-labelledby="card-actions-title"><h3 id="card-actions-title" tabindex="-1"' +
+    description + '>' + decisionTitle(b, title) + '</h3>' +
+    (knowledge ? '<p id="recipient-discard-knowledge">' + knowledge + '</p>' : '') +
+    '<div class="buttons card-action-buttons">' + choices +
     '<button class="btn" data-click="cancel-card">Cancel</button></div></section>';
 }
 function awaitingDiscardComparison(row: RatingRow): boolean {
