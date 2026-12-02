@@ -1,4 +1,4 @@
-{"mode":"human","players":2,"move":["color",2,1],"expected":21.239583333333332,"score":19,"turns":73}
-{"mode":"human","players":3,"move":["color",2,1],"expected":20.5,"score":22,"turns":62}
-{"mode":"human","players":4,"move":["rank",2,2],"expected":20.979166666666668,"score":17,"turns":64}
-{"mode":"human","players":5,"move":["rank",1,1],"expected":19.3125,"score":17,"turns":59}
+{"mode":"human","players":2,"move":["color",2,1],"expected":21.25,"score":19,"turns":73}
+{"mode":"human","players":3,"move":["color",2,1],"expected":20.541666666666668,"score":22,"turns":62}
+{"mode":"human","players":4,"move":["rank",2,2],"expected":21.041666666666668,"score":17,"turns":64}
+{"mode":"human","players":5,"move":["rank",1,1],"expected":19.28125,"score":17,"turns":59}
