@@ -227,3 +227,12 @@ test("a colour clue marks exactly its matches after the choice and after resumin
     }
   }
 });
+
+test("the course offers a real game turn only on its completion screen", () => {
+  const completed = initialTactics(JSON.stringify({level: 5, hand: 0, choice: null, missed: [0]}));
+  assert.doesNotMatch(tacticsView(completed), /data-click="tactic-personal"/);
+  assert.match(tacticsView(completed, 17), /Try a discard from turn 17/);
+  for (const active of [initialTactics(), reviewTactic(completed)]) {
+    assert.doesNotMatch(tacticsView(active, 17), /data-click="tactic-personal"/);
+  }
+});
