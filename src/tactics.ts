@@ -7,6 +7,7 @@ type TacticCard = [colour: string, rank: number];
 
 interface Hand {
   cards?: TacticCard[];
+  receivedClue?: { colour: string; matches: boolean[] };
   choiceFaces?: [TacticCard[], TacticCard[]];
   slotLabels?: boolean;
   equallyLikely?: boolean;
@@ -159,12 +160,12 @@ const tactics: Tactic[] = [
     rule: "Your table agrees that a colour clue to the next player asks them to play the rightmost matching card.",
     hands: [
       {
-        facts: "Red needs a 2. You clue Red.",
-        cards: [["Red", 4], ["Yellow", 1], ["Red", 2], ["Blue", 3]],
-        question: "Which slot does the clue ask them to play?",
+        facts: "Your teammate clues Red. The red stack needs a 2.",
+        receivedClue: { colour: "Red", matches: [true, false, true, false] },
+        question: "Which slot are you being asked to play?",
         choices: ["Slot 1", "Slot 3"], correct: 1,
         hint: "Read the marked slots from left to right.",
-        reason: "Slot 3 is the rightmost red match and its Red 2 is ready.",
+        reason: "Slot 3 is the rightmost red card. The agreement points to a playable Red 2. The clue itself only tells you the colour.",
       },
       {
         facts: "Blue and Green both need a 2.",
@@ -492,24 +493,29 @@ function possibleCopies(hand: Hand, faces: TacticCard[]): TacticCard[] {
 }
 
 function clueHandView(state: TacticsState, hand: Hand): string {
-  if (!hand.cards) return "";
-  const colourChoice = state.hand > 0 && state.choice !== null
-    ? hand.choices[state.flipped ? 1 - state.choice : state.choice] : null;
-  const row = hand.cards.map(([colour, value], index) => {
-    const suit = suits.indexOf(colour), slot = "Slot " + (index + 1);
-    const answer = state.hand === 0 ? hand.choices.indexOf(slot) : -1;
-    const card = ' class="tactic-hand-card" data-suit="' + suit + '"';
-    const face = '<span class="tactic-slot">' + slot + '</span>' + tacticFace([colour, value]);
-    const marked = answer >= 0 || colour === colourChoice;
-    const mark = marked ? '<span class="tactic-mark">Clued</span>' : '';
-    const markAttr = marked ? ' data-marked="true"' : '';
-    if (answer < 0) return '<li><span' + card + markAttr + '>' + face + mark + '</span></li>';
-    const buttonIndex = state.flipped ? 1 - answer : answer;
-    return '<li><button type="button"' + card + markAttr + ' aria-label="' + slot + ', ' +
-      colour + ' ' + value + ', clued"' + choiceAttributes(state, buttonIndex) + '>' + face +
-      mark + '</button></li>';
-  }).join("");
-  return '<p id="tactic-hand-label">Next player’s hand</p><ol class="tactic-hand" role="list" aria-labelledby="tactic-hand-label">' + row + '</ol>';
+  if (!hand.cards && !hand.receivedClue) return "";
+  const received = hand.receivedClue;
+  const colourChoice = state.choice === null ? null : hand.choices[state.flipped ? 1 - state.choice : state.choice];
+  const row = received ? received.matches.map((marked, index) => {
+    const slot = "Slot " + (index + 1);
+    const suit = marked ? suits.indexOf(received.colour) : null;
+    const mark = marked ? received.colour : 'Not ' + received.colour.toLowerCase();
+    const label = slot + ', ' + mark + ', rank unknown' + (marked ? ', clued' : '');
+    const card = ' class="tactic-hand-card" aria-label="' + label + '"';
+    const face = '<span class="tactic-slot">' + slot + '</span><span class="tactic-face" data-tone="' +
+      shade(suit, "?") + '"><span class="tactic-colour">' + mark + '</span> <span class="tactic-rank">?</span></span>';
+    if (!marked) return '<li><span role="img"' + card + '>' + face + '</span></li>';
+    const answer = hand.choices.indexOf(slot);
+    return '<li><button type="button"' + card + ' data-marked="true"' + choiceAttributes(state, state.flipped ? 1 - answer : answer) +
+      '>' + face + '<span class="tactic-mark">Clued</span></button></li>';
+  }) : hand.cards!.map(([colour, value], index) => {
+    const marked = colour === colourChoice;
+    return '<li><span class="tactic-hand-card" data-suit="' + suits.indexOf(colour) + '"' +
+      (marked ? ' data-marked="true"' : '') + '><span class="tactic-slot">Slot ' + (index + 1) + '</span>' +
+      tacticFace([colour, value]) + (marked ? '<span class="tactic-mark">Clued</span>' : '') + '</span></li>';
+  });
+  return '<p id="tactic-hand-label">' + (received ? 'Your hand' : 'Next player’s hand') +
+    '</p><ol class="tactic-hand" role="list" aria-labelledby="tactic-hand-label">' + row.join("") + '</ol>';
 }
 
 export function tacticsComplete(state: TacticsState): boolean {
@@ -558,7 +564,7 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
       copies.map(tacticFace).join('<span class="setup-or">or</span>') +
       '</span>' + (showOdds ? '<small class="setup-odds">Equally likely</small>' : '') + '</button>';
   }).join('');
-  const actions = state.hand === 0 && hand.cards ? '' :
+  const actions = hand.receivedClue ? '' :
     '<div class="handrow practice-cards" role="group" aria-labelledby="tactic-question">' + buttons + '</div>';
   let feedback = '';
   if (answered) {

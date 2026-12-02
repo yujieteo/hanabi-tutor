@@ -11,6 +11,7 @@ import { initialReviewPractice, practiceView, commitPractice, choosePracticeCard
 
 import { createPersonalPractice } from "../dist/personal-practice.js";
 
+import { cardRow } from "../dist/table.js";
 import { compareMoves, rankPair, reviewLessons } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
@@ -50,7 +51,12 @@ test("a distant colour names the rank at clue time without signalling the interv
   assert.deepEqual(game.notes[2][2], [0, null]);
   assert.equal(game.lastSignal, null);
   const interveningTurn = snapshot();
+  const visible = cardRow(game.s, 2, interveningTurn, game.s.p, false);
+  assert.equal(visible.match(/Rank from agreement/g)?.length, 1);
+  assert.match(visible, /With the table agreement, Red, rank 1/);
   act(["rank", 5, 0]);
+  const ownHand = cardRow(game.s, 2, snapshot(), 2, false);
+  assert.equal(ownHand.match(/Rank from agreement/g)?.length, 1);
   const play = ["play", 2], row = findRow(play);
   assert.equal(row.playOdds, 1);
   assert.ok(row.literalPlayOdds < 1);

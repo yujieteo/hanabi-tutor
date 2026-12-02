@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { counts, material, rank, suits } from "../dist/cards.js";
+import { shade } from "../dist/table.js";
 import { initEngine, next, over, score } from "../dist/engine.js";
 import { chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, leaveEndgame, tacticsView } from "../dist/tactics.js";
 
@@ -177,15 +178,14 @@ test("a saved clue choice still refers to the same hand slot in either displayed
   }
 });
 
-test("all clue positions present the teammate's actual slots in physical order", () => {
+test("sender clue checks present the teammate's actual slots in physical order", () => {
   const positions = [
-    ["Red 4", "Yellow 1", "Red 2", "Blue 3"],
     ["Blue 2", "Blue 4", "Green 2", "Yellow 1"],
     ["Red 3", "White 4", "Red 5", "White 2"],
     ["Green 2", "Yellow 5", "Green 4", "Yellow 3"],
   ];
-  for (const [hand, faces] of positions.entries()) {
-    const reviewing = hand === 3;
+  for (const [i, faces] of positions.entries()) {
+    const hand = i + 1, reviewing = hand === 3;
     for (const flipped of [false, true]) {
       const state = initialTactics(JSON.stringify({ level: reviewing ? 5 : 3, hand,
         choice: null, flipped, missed: reviewing ? [3] : [], reviewing }));
@@ -200,10 +200,8 @@ test("all clue positions present the teammate's actual slots in physical order",
         assert.ok(card.includes('class="tactic-slot">Slot ' + (index + 1) + '<'));
         assert.ok(card.includes('class="tactic-colour">' + colour + '<'));
         assert.ok(card.includes('class="tactic-rank">' + rank + '<'));
-        const clued = hand === 0 && colour === "Red";
-        assert.equal(card.includes('data-click="tactic-choice"'), clued);
-        assert.equal(card.includes('>Clued<'), clued);
-        if (clued) assert.ok(card.includes('aria-label="Slot ' + (index + 1) + ", " + face + ', clued"'));
+        assert.ok(!card.includes('data-click="tactic-choice"'));
+        assert.ok(!card.includes('>Clued<'));
       }
       assert.doesNotMatch(before, /id="tactic-feedback"/);
     }
@@ -222,9 +220,11 @@ test("a colour clue marks exactly its matches after the choice and after resumin
       const fresh = initialTactics(JSON.stringify({level: reviewing ? 5 : 3, hand, choice:null,
         reviewing, missed:reviewing ? [3] : [], flipped}));
       assert.ok(!tacticsView(fresh).includes('data-marked="true"'));
+      const facesBefore = visibleFaces(tacticsView(fresh));
       for (const [colour, slots] of candidates) {
         const picked = chooseTactic(fresh, option(fresh, "Clue " + colour));
         const html = tacticsView(initialTactics(JSON.stringify(picked)));
+        assert.deepEqual(visibleFaces(html), facesBefore);
         const marked = [...html.matchAll(/<li>(.*?)<\/li>/g)].flatMap(([card], n) => {
           assert.equal(card.includes('>Clued<'), card.includes('data-marked="true"'));
           return card.includes('>Clued<') ? [n + 1] : [];
@@ -805,5 +805,41 @@ test("uncertain discard risks count physical copies and exclude unreachable rank
         assert.ok(!wrong.includes(fraction));
       }
     }
+  }
+});
+
+test("a receiver sees only the clue and its nonmatches before and after grading", () => {
+  for (const flipped of [false, true]) {
+    const fresh = initialTactics(JSON.stringify({ level: 3, hand: 0, choice: null, flipped }));
+    const correct = chooseTactic(fresh, option(fresh, "Slot 3"));
+    const incorrect = chooseTactic(fresh, option(fresh, "Slot 1"));
+    for (const state of [fresh, correct, incorrect, nextTactic(incorrect)]) {
+      const html = tacticsView(resume(state));
+      assert.match(html, /id="tactic-hand-label">Your hand</);
+      assert.doesNotMatch(html, /Yellow|Blue|Green|White|Red(?: |&nbsp;)4/i);
+      const row = html.match(/<ol\b[^>]*aria-labelledby="tactic-hand-label"[^>]*>([\s\S]*?)<\/ol>/)[1];
+      const slots = [...row.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map(match => match[1]);
+      assert.equal(slots.length, 4);
+      for (const [i, card] of slots.entries()) {
+        const marked = i === 0 || i === 2;
+        assert.ok(card.includes('>Slot ' + (i + 1) + '<'));
+        assert.match(card, />\?</);
+        assert.doesNotMatch(card, />[1-5]<|rank [1-5]|Red [1-5]/i);
+        assert.equal(card.match(/data-tone="([^"]+)"/)[1], shade(marked ? 0 : null, "?"));
+        assert.equal(card.includes('data-click="tactic-choice"'), marked);
+        assert.equal(card.includes('>Clued<'), marked);
+        if (marked) {
+          assert.ok(card.includes('aria-label="Slot ' + (i + 1) + ', Red, rank unknown, clued"'));
+        } else {
+          assert.match(card, />Not red</i);
+          assert.match(card, /rank unknown/i);
+          assert.doesNotMatch(card, /data-suit="[0-4]"/);
+        }
+      }
+    }
+    const feedback = tacticsView(correct).split('id="tactic-feedback"')[1];
+    assert.match(feedback, /agreement/i);
+    assert.match(feedback, /clue.*colour|colour.*clue/i);
+    assert.equal(nextTactic(correct).hand, 1);
   }
 });
