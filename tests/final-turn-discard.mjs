@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import {
-  act, chooseBot, evaluate, game, initEngine, score, seatGuidelines, start,
+  act, chooseBot, evaluate, game, initEngine, label, score, seatGuidelines, snapshot, start,
 } from "../dist/core.js";
-import { copyEvent, oddsText, selectionHint, whatToLearn } from "../dist/review.js";
+import { compareMoves, copyEvent, oddsText, rankPair, reviewLessons, selectionHint, whatToLearn } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
 
@@ -203,5 +203,53 @@ test("last-turn White 4 remains a real last copy but its discard banks 19", () =
     assert.match(lesson, /Every discard ends the game at 19/);
     assert.doesNotMatch(lesson, /put .+ points out of reach|safer discard/i);
     assert.match(oddsText(chosen, key, entry.context.rules, rows, entry.s), /Every discard ends the game at 19/);
+  }
+});
+
+test("literal replay compares the same legal moves regardless of action or table policy", () => {
+  replayToFinal(58129438, true);
+  const rows = evaluate(true).rows;
+  const context = snapshot();
+  const state = context.s;
+  const plays = [
+    { row: rows.find(r => r.a.join() === "play,1"), before: 12, after: 13 },
+    { row: rows.find(r => r.a.join() === "play,3"), before: 13, after: 1 },
+  ];
+  assert.equal(rows.length, 16);
+  let referenceTable;
+  for (const human of [false, true]) {
+    const frozen = { ...context, rules: { ...context.rules, human } };
+    for (const chosen of rows) {
+      const entry = { a: chosen.a, s: state, context: frozen, rows };
+      const table = compareMoves(entry, "literal");
+      assert.equal(table.split("<tr><td>").length - 1, 16);
+      assert.doesNotMatch(table, /Outside policy|Outside code/);
+      referenceTable ??= table;
+      assert.equal(table, referenceTable);
+    }
+    for (const { row, before, after } of plays) {
+      const entry = { a: row.a, s: state, context: frozen, rows };
+      assert.equal(1 + rows.filter(other => other.literal > row.literal + 1e-9).length, before);
+      assert.equal(1 + rows.filter(other => other.literalDeal > row.literalDeal + 1e-9).length, after);
+      const cells = "<td>" + label(state, row.a) + "</td><td>" + before + "</td><td>" + after + "</td>";
+      assert.ok(referenceTable.includes(cells));
+      const rank = "#" + before + " of 16 legal moves";
+      const lessons = reviewLessons(entry, row, "literal");
+      assert.ok(lessons.includes("Your move " + rank));
+      assert.ok(lessons.includes("Your move #" + after + " of 16"));
+      assert.doesNotMatch(lessons, /outside the agreement|requires better odds/i);
+      const pair = rankPair(row, rows, true, "literal", human);
+      assert.ok(pair.includes(rank));
+      assert.ok(pair.includes("#" + after + " of 16"));
+      assert.doesNotMatch(pair, /outside policy|outside agreement/i);
+      const preview = rankPair(row, rows, false, "literal", human);
+      assert.ok(preview.includes(rank));
+      assert.ok(preview.includes("In hindsight</small><b>—</b>"));
+      const lesson = whatToLearn(entry, row, "literal");
+      assert.match(lesson, after === 1 ? /ranked first after the reveal/ : /play cost a fuse/i);
+      assert.ok(row.focusRestriction);
+      assert.ok(compareMoves(entry, "focus").includes("<td>" + label(state, row.a) + "</td><td>Outside policy</td>"));
+      assert.ok(rankPair(row, rows, true, "focus", human).includes("outside policy"));
+    }
   }
 });
