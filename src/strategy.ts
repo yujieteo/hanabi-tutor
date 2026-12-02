@@ -144,6 +144,27 @@ function humanClue(w: Simulation, ready: number): HumanClue | null {
   return best;
 }
 
+// With only one teammate left to act, a save clue has no later turn to pay off.
+// Use only evidence the giver can see when deciding whether a clue creates a point.
+function finalScoringClue(w: Simulation, ready: number, preferred: HumanClue | null): Move | null {
+  const seat = (w.p + 1) % w.h.length, hand = w.h[seat];
+  const common = liveMask(unseenCopies(w, seat));
+  const known = w.know[seat].map((mask) => mask & common);
+  const certain = (mask: number) => mask !== 0 && !(mask & ~ready);
+  if (known.some(certain)) return null;
+  function setsUpPlay(a: Move): boolean {
+    if (a.length !== 3 || a[2] !== seat) return false;
+    const requested = conventionSlot(a, w);
+    if (requested >= 0) return playable(w, hand[requested]);
+    const matching = maskFor(a[0], a[1]);
+    return known.some((mask, i) =>
+      certain(mask & (matching & (1 << hand[i]) ? matching : ~matching))
+    );
+  }
+  if (preferred && setsUpPlay(preferred.action)) return preferred.action;
+  return moves(w).find(setsUpPlay) ?? null;
+}
+
 function discardChoice(w: Simulation, copies: number[], unseen: number, spent: number) {
   let slot = 0, lowestRisk = Infinity, fewestNeeded = Infinity;
   for (let i = 0; i < w.know[w.p].length; i++) {
@@ -169,16 +190,22 @@ function discardChoice(w: Simulation, copies: number[], unseen: number, spent: n
   return { slot, safe: lowestRisk === 0 };
 }
 
+interface HumanDecision {
+  a: Move;
+  reason: string;
+  finalPlan?: "shot" | "clue";
+}
 export function memoryMove(
   w: Simulation,
   explain: true,
-): { a: Move; reason: string };
+): HumanDecision;
 export function memoryMove(w: Simulation, explain?: false): Move;
 export function memoryMove(
   w: Simulation,
   explain = false,
-): Move | { a: Move; reason: string } {
-  const result = (a: Move, reason: string) => explain ? { a, reason } : a;
+): Move | HumanDecision {
+  const result = (a: Move, reason: string, finalPlan?: HumanDecision["finalPlan"]) =>
+    explain ? { a, reason, finalPlan } : a;
   const own = w.know[w.p], copies = unseenCopies(w, w.p), unseen = liveMask(copies);
   let ready = 0, spent = 0;
   for (let c = 0; c < 25; c++) {
@@ -201,10 +228,18 @@ export function memoryMove(
       "Last turn with a spare fuse. Try the slot most likely to score.",
     );
   }
-  if (w.k && w.last !== 1) {
-    const clue = humanClue(w, ready);
-    if (clue) return result(clue.action, clue.reason);
+  const clue = w.k && w.last !== 1 ? humanClue(w, ready) : null;
+  if (w.last === 2 && w.f > w.last && end && Math.max(...end) > 0) {
+    const scoringClue = w.k ? finalScoringClue(w, ready, clue) : null;
+    if (scoringClue) return result(scoringClue, "This clue sets up a scoring play for the final teammate.", "clue");
+    const best = Math.max(...end);
+    return result(
+      ["play", end.indexOf(best)],
+      "Two turns remain and three fuses are left. Try the slot most likely to score. Even two misses leave the score intact.",
+      "shot",
+    );
   }
+  if (clue) return result(clue.action, clue.reason);
   const spare = own.findIndex((m) => (m & unseen) && !(m & unseen & ~spent));
   if (w.k < 8 && spare >= 0) {
     return result(["discard", spare], "Every possible card here is played or blocked. Recover a clue token.");
@@ -241,7 +276,7 @@ export function memoryMove(
   );
 }
 
-export function memoryAdvice(): { a: Move; reason: string } {
+export function memoryAdvice(): HumanDecision {
   const remaining = game.discards.map((v, c) =>
     counts[rank(c)] - v - Number(rank(c) <= game.s.t[suit(c)])
   );

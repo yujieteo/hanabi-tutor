@@ -22,13 +22,15 @@ import { selectionHint } from "../dist/review.js";
 await initEngine(
   await readFile(new URL("../dist/engine.wasm", import.meta.url)),
 );
-const fixtures = await readFile(
-  new URL("./prior-release.jsonl", import.meta.url),
-  "utf8",
-);
-for (const line of fixtures.trim().split("\n")) {
-  const example = JSON.parse(line);
-  test(`${example.mode} policy at ${example.players} seats matches the published tutor`, () => {
+async function baselines(filename) {
+  const content = await readFile(new URL(filename, import.meta.url), "utf8");
+  return content.trim().split("\n").map(line => JSON.parse(line));
+}
+const original = await baselines("./prior-release.jsonl");
+const currentHuman = await baselines("./human-endgame-baseline.jsonl");
+for (const example of [...currentHuman, ...original.filter(row => row.mode === "algorithm")]) {
+  const baseline = example.mode === "human" ? "the revised endgame baseline" : "the published tutor";
+  test(`${example.mode} policy at ${example.players} seats matches ${baseline}`, () => {
     const originalRandom = Math.random;
     let seed = 93421;
     Math.random =
