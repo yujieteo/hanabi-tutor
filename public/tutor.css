@@ -181,3 +181,37 @@ footer a, .move-help a { display: inline-flex; align-items: center; min-height: 
   padding: .15rem .125rem;
   font: 600 .75rem/1.25 system-ui, sans-serif;
 }
+
+#discard-practice { max-width: 46rem; }
+#discard-practice :where(h2, h3) { scroll-margin-block: 1rem; }
+.practice-cards {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+  gap: .5rem;
+  margin-block: .75rem;
+}
+.practice-cards button.slot {
+  min-height: 48px;
+  padding: .375rem;
+  text-align: start;
+}
+.practice-cards .face { width: 100%; }
+.practice-cards button[aria-pressed="true"] { outline: 3px solid var(--text); outline-offset: 1px; }
+.practice-cards button:focus-visible { outline: 3px dashed #145b99; outline-offset: 3px; }
+#discard-practice :where(select, button) { min-height: 44px; }
+@media (forced-colors: active) {
+  .practice-cards button[aria-pressed="true"] { border: 3px double Highlight; }
+  .practice-cards button:focus-visible { outline: 3px dashed Highlight; }
+}
+#discard-practice .practice-reason {
+  display: block;
+  min-height: 44px;
+  width: min(100%, 36rem);
+  margin-block: .375rem .75rem;
+  padding: .5rem .625rem;
+  border: 1px solid #73756f;
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+}

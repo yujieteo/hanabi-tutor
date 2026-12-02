@@ -9,7 +9,7 @@
     "check": "tsc --noEmit",
     "test": "npm run test:rust && npm run test:practice",
     "test:rust": "cd engine && cargo test --locked",
-    "test:practice": "npm run build && node --test tests/practice.mjs"
+    "test:practice": "npm run build && node --test tests/*.mjs"
   },
   "devDependencies": {
     "binaryen": "132.0.0",

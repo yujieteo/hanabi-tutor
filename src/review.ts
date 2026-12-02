@@ -30,6 +30,22 @@ export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
   const moveRank = r[`${key}Rank`],
     actual = r[`${key}DealRank`],
     [type, i, p] = e.a;
+  if (type === "discard" && r[`${key}Rated`]) {
+    const remaining = e.context.discards.map((count, card) =>
+      counts[rank(card)] - count - Number(rank(card) <= e.s.t[suit(card)]));
+    const card = e.s.h[e.s.p][i], lost = material(e.s.t, remaining).loss[card];
+    const outcome = lost
+      ? "The discarded " + name(card) + " was the last reachable copy. Losing it put " + lost +
+        (lost === 1 ? " point" : " points") + " out of reach."
+      : "This discard kept every reachable rank in play.";
+    const evidence = r[`${key}DiscardEvidence`];
+    const decision = evidence ?
+      label(e.s, evidence.alternative, false) + " exposed the team to less last-copy loss and scored " +
+        pointAmount(evidence.gap) + " more points on average from what you knew."
+      : r[`${key}CopyRisk`] === 0 ? "Your clues and visible cards ruled out a last-copy loss." :
+        "At the time, no safer move under this policy had a clear scoring advantage.";
+    return decision + " " + outcome;
+  }
   if (r[`${key}Rated`] && !moveRank) {
     return (e.context.rules.human && key === "focus" &&
         e.humanChoice === e.a.join()
@@ -57,19 +73,6 @@ export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
     const odds = key === "literal" ? r.literalPlayOdds ?? r.playOdds : r.signalPlayOdds ?? r.playOdds;
     lesson = odds === undefined ? "The play cost a fuse."
       : "The play cost a fuse. Its chance to score before the reveal was " + percentChance(odds) + ".";
-  } else if (type === "discard") {
-    const remaining = Array.from(
-      { length: 25 },
-      (_, v) =>
-        counts[rank(v)] - e.context.discards[v] -
-        Number(rank(v) <= state.t[suit(v)]),
-    );
-    const loss = material(state.t, remaining).loss[c];
-    lesson = loss
-      ? "The discarded card was the last reachable " + name(c) +
-        ". That cost up to " + loss +
-        " points. Check the discard pile before risking another copy."
-      : "The discard recovered a clue and kept every reachable rank in play.";
   } else if (type === "rank" || type === "color") {
     const slot = key === "focus" ? conventionSlot(e.a, state) : -1;
     if (slot >= 0 && !playable(state, state.h[p][slot])) {
@@ -92,6 +95,28 @@ export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
     ? "Your move ranked first after the reveal. "
     : "") + lesson;
 }
+function allLegalDiscard(e: LogEntry): boolean {
+  return e.a[0] === "discard" && e.context.rules.human;
+}
+function legalRank(row: RatingRow, rows: readonly RatingRow[], key: RatingKey): number {
+  return 1 + rows.filter((other) => other[key] > row[key] + 1e-9).length;
+}
+export function compareMoves(e: LogEntry, key: RatingKey): string {
+  const allLegal = allLegalDiscard(e);
+  const ranked = e.rows.map((row) => ({
+    row,
+    place: !row[`${key}Rated`] ? null : allLegal ? legalRank(row, e.rows, key) : row[`${key}Rank`],
+  })).sort((left, right) => (left.place ?? Infinity) - (right.place ?? Infinity));
+  return "<details><summary>Compare legal moves</summary>" +
+    (allLegal ? "<p>At-time ranks compare the expected final score of every legal move. Equal scores share a rank.</p>" : "") +
+    "<table><tr><th>Move</th><th>Without hindsight</th><th>With hindsight</th></tr>" +
+    ranked.map(({row, place}) =>
+      "<tr><td>" + label(e.s, row.a) + "</td><td>" +
+      (place ?? (row[`${key}Rated`] ? "Outside policy" : "…")) + "</td><td>" +
+      (row[`${key}DealRank`] ?? (row[`${key}Rated`] ? "Outside code" : "…")) +
+      "</td></tr>"
+    ).join("") + "</table></details>";
+}
 export function reviewLessons(e: LogEntry, r: RatingRow, key: RatingKey) {
   if (!r[`${key}Rated`]) {
     return "";
@@ -104,14 +129,17 @@ export function reviewLessons(e: LogEntry, r: RatingRow, key: RatingKey) {
     },
     { title: "In hindsight", metric: `${key}Deal`, rankKey: `${key}DealRank` },
   ] as const;
-  return finalTurnGap(r, key) + '<div class="leaders">' +
+  const wholePool = allLegalDiscard(e);
+  return (wholePool ? "" : finalTurnGap(r, key)) + '<div class="leaders">' +
     entries.map(({ title, metric, rankKey }) => {
-      const top = e.rows.filter((v) => v[rankKey] === 1),
+      const allLegal = wholePool && metric === key;
+      const place = (v: RatingRow) => allLegal ? legalRank(v, e.rows, key) : v[rankKey];
+      const top = e.rows.filter((v) => place(v) === 1),
         gap = top[0][metric] - r[metric];
-      const yourRank = r[rankKey];
-      const count = metric === key ? r[`${key}Count`] : r[`${key}DealCount`];
+      const yourRank = place(r);
+      const count = allLegal ? e.rows.length : metric === key ? r[`${key}Count`] : r[`${key}DealCount`];
       const yourPlace = yourRank
-        ? "Your move #" + yourRank + " of " + count +
+        ? "Your move #" + yourRank + " of " + count + (allLegal ? " legal moves" : "") +
           (gap > 0 ? " · " + gap.toFixed(metric === key ? 2 : 0) + " points behind" : "")
         : "Your move is outside the agreement";
       return "<section><h3>" + title + "</h3><p><b>" +
@@ -166,11 +194,14 @@ export function scoreBreakdown() {
     );
     const loss = material(b.t, remaining).loss[c];
     if (loss) {
-      const spare = e.rows.find((r) => r.a[0] === "discard" && r.expectedLoss === 0);
-      if (t === "discard" && spare && loss > largestAvoidableLoss) {
+      const chosen = e.rows.find((row) => row.a[0] === t && row.a[1] === x);
+      const key = e.context.useSignal ? "focus" : "literal";
+      const evidence = chosen?.[`${key}DiscardEvidence`];
+      if (evidence && loss > largestAvoidableLoss) {
         largestAvoidableLoss = loss;
         lessonTurn = i;
-        lesson = "Slot " + (spare.a[1] + 1) + " was safe to discard. Losing " +
+        lesson = label(b, evidence.alternative, false) +
+          " was safer and had a higher expected score. Losing " +
           name(c) + " put " + loss + (loss === 1 ? " point" : " points") + " out of reach.";
       }
       losses.push(
@@ -228,6 +259,14 @@ export function scoreBreakdown() {
 /** Pre-move evidence only. Safe to show before the player commits. */
 export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = true): string {
   const [action, value, seat] = row.a;
+  if (action === "discard") {
+    const evidence = row[`${key}DiscardEvidence`];
+    if (!row[`${key}Rated`] || !evidence) return "";
+    const alternative = evidence.alternative[0];
+    if (alternative === "play") return "Before risking a last copy, check what your clue marks say about the next stack ranks.";
+    if (alternative === "discard") return "Compare the remaining copies across your slots before giving one up.";
+    return "Before risking a last copy, check what your teammate can learn from the cards you see.";
+  }
   const human = useHumanRule && key === "focus" && game.rules.human;
   const humanMove = human ? memoryAdvice().a : null;
   // The human rule and the rollout model can prefer different moves.
@@ -262,18 +301,11 @@ export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = tru
       }
       if (focus >= 0 || row.usefulClue) return "";
     }
-    if (action === "discard" && row.expectedLoss > 0 &&
-      (humanMove[0] !== "discard" || evaluate().risk[humanMove[1]].mean < row.expectedLoss - 1e-10)) {
-      return "Could this discard lose the last copy of a rank you still need?";
-    }
     if (humanMove[0] === "play") return game.s.last === 1 && game.s.f > 1
       ? "This is the last turn. Could a spare fuse give the team one more point?"
       : "Check whether your clues already guarantee a scoring play.";
     if (humanMove[0] === "color" && conventionSlot(humanMove, game.s) >= 0) {
       return "Could a colour clue set up a play for the next teammate?";
-    }
-    if (humanMove[0] === "rank" && humanMove[1] === 5 && action === "discard") {
-      return "Does the teammate holding a five know to keep it?";
     }
     return "";
   }
@@ -284,7 +316,6 @@ export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = tru
     if (restriction.includes("relay")) return "Would both requested plays score in order?";
     if (restriction.includes("signal") || restriction.includes("teammate would play")) return "Check how the recipient will read this clue.";
     if (restriction.includes("five")) return "Check which fives still need protection.";
-    if (action === "discard") return "Could this discard lose a last copy?";
     if (action === "play") return "Check the chance of scoring before risking a fuse.";
     return "Check this move against the table agreement.";
   }
@@ -301,10 +332,16 @@ function percentChance(p: number): string {
   return Number((100 * p).toFixed(1)) + "%";
 }
 
+function pointAmount(points: number): string {
+  return points > 0 && points < .01 ? "<0.01" : points.toFixed(2);
+}
+
 /** Odds from the actor's information at decision time, never from the actual draw. */
 export function oddsText(
   row: RatingRow,
   key: RatingKey,
+  rules = game.rules,
+  alternatives: readonly RatingRow[] = [],
 ): string {
   let text = key === "literal" && row.literalDetail ? row.literalDetail : row.detail;
   if (row.a[0] === "play") {
@@ -314,6 +351,32 @@ export function oddsText(
     }
     if (key === "focus" && row.signalPlayOdds !== undefined) {
       text += " With a truthful play signal: " + percentChance(row.signalPlayOdds) + ".";
+    }
+  }
+  if (row.a[0] === "discard") {
+    const probability = row[`${key}CopyRisk`], loss = row[`${key}CopyLoss`];
+    if (probability !== undefined && loss !== undefined) {
+      text = percentChance(probability) + " chance of discarding a needed last copy. " +
+        "Average loss from the reachable score: " + pointAmount(loss) + " points.";
+    }
+    if (row[`${key}Rated`]) {
+      const evidence = row[`${key}DiscardEvidence`];
+      const policy = key === "literal" ? "literal clues" : rules.human ? "the human table rule" : "the table agreements";
+      const orders = row[`${key}Orders`];
+      const basis = row[`${key}Exact`] ? orders > 0 ? "all " + orders + " possible orders" : "exact final-turn odds"
+        : orders + " paired sampled deals";
+      text += " Compared all " + (key === "focus" && rules.coded ? "truthful " : "") + "legal moves under " + policy + " using " + basis + ".";
+      if (evidence) {
+        const kind = evidence.alternative[0];
+        const alternative = kind === "play" ? "A safer play" : kind === "discard" ? "A safer discard" : "A safer clue";
+        const safer = alternatives.find((other) => other.a.join() === evidence.alternative.join());
+        text += " " + alternative + " scores " + pointAmount(evidence.gap) + " more points on average" +
+          (row[`${key}Exact`] ? "." : " (±" + pointAmount(evidence.margin) + " points, 4.5 standard errors).");
+        if (safer) text += " Its last-copy risk is " + percentChance(safer[`${key}CopyRisk`]) +
+          ", averaging " + pointAmount(safer[`${key}CopyLoss`]) + " reachable points lost.";
+      } else {
+        text += " No safer move under this policy had a clear scoring advantage.";
+      }
     }
   }
   const perfect = row[`${key}Perfect`];
@@ -335,11 +398,13 @@ function recentOwnTurn(): number {
   return game.log.findLastIndex((entry) => entry.s.p === seat);
 }
 
-function atTimePlace(row: RatingRow, rows: readonly RatingRow[], key: RatingKey): string {
+function atTimePlace(row: RatingRow, rows: readonly RatingRow[], key: RatingKey, human = game.rules.human): string {
+  if (human && row.a[0] === "discard") {
+    return "#" + legalRank(row, rows, key) + " of " + rows.length + " legal moves";
+  }
   const rank = row[`${key}Rank`];
   if (rank !== null) return "#" + rank + " of " + row[`${key}Count`];
-  const legalRank = 1 + rows.filter((other) => other[key] > row[key]).length;
-  return "#" + legalRank + " of " + rows.length + " legal moves · outside policy";
+  return "#" + legalRank(row, rows, key) + " of " + rows.length + " legal moves · outside policy";
 }
 
 /** The live inspector exposes the chosen move's numbers only. The winning
@@ -355,14 +420,14 @@ function committedInspector(turn: number): string {
   if (rated) {
     const hindsight = row[`${key}DealRank`];
     ranks = '<dl class="move-ranks"><dt>At the time</dt><dd>' +
-      atTimePlace(row, entry.rows, key) +
+      atTimePlace(row, entry.rows, key, entry.context.rules.human) +
       '</dd><dt>In hindsight</dt><dd>' +
       (hindsight === null ? "Outside agreement" : "#" + hindsight + " of " + row[`${key}DealCount`]) +
       '</dd></dl>';
   }
   return '<details class="move-inspector" id="move-inspector-' + turn +
     '"><summary data-click="inspect-odds" data-turn="' + turn +
-    '">Odds and rankings · turn ' + (turn + 1) + '</summary><p>' + oddsText(row, key) +
+    '">Odds and rankings · turn ' + (turn + 1) + '</summary><p>' + oddsText(row, key, entry.context.rules, entry.rows) +
     '</p>' + ranks + '</details>';
 }
 
@@ -594,15 +659,16 @@ export function rankPair(
   rows: readonly RatingRow[],
   replay: boolean,
   key: RatingKey,
+  human = game.rules.human,
 ) {
   const rated = r[`${key}Rated`];
   const box = (title: string, value: string, sub: string) =>
     "<div><small>" + title + "</small><b>" + value + "</b><small>" + sub +
     "</small></div>";
-  return finalTurnGap(r, key) + '<div class="ratings">' +
+  return (human && r.a[0] === "discard" ? "" : finalTurnGap(r, key)) + '<div class="ratings">' +
     box(
       "At the time",
-      rated ? atTimePlace(r, rows, key) : "…",
+      rated ? atTimePlace(r, rows, key, human) : "…",
       rated ? r[key].toFixed(2) + " expected points" : "Calculating",
     ) +
     box(
@@ -616,7 +682,7 @@ export function rankPair(
     ) + "</div>" +
     (r.error
       ? "<p>Ranks unavailable for this turn.</p>"
-      : rated && !r[`${key}Exact`] && r[`${key}Close`]
+      : rated && r.a[0] !== "discard" && !r[`${key}Exact`] && r[`${key}Close`]
       ? "<small>Too close to separate from the estimated leader.</small>"
       : "");
 }

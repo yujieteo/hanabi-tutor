@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { choosePracticeCard, commitPractice, initialPractice, nextPractice, practiceView, type PracticeState } from "./transfer.js";
 import { initEngine } from "./engine.js";
 import type {
   Advice,
@@ -37,6 +38,7 @@ import {
 import {
   best,
   clearReviewSearch,
+  compareMoves,
   describe,
   drawBudget,
   eventMarker,
@@ -128,9 +130,18 @@ function requestRatings(
     return;
   }
   stopRatings();
-  const current = new Worker(new URL("./worker.js", import.meta.url), {
-    type: "module",
-  });
+  const fail = () => {
+    rows.forEach((row) => { row.error = true; });
+    stopRatings();
+    onReady();
+  };
+  let current: Worker;
+  try {
+    current = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+  } catch {
+    fail();
+    return;
+  }
   worker = current;
   activeRows = rows;
   current.onmessage = ({ data }: MessageEvent<RatingRow[]>) => {
@@ -145,11 +156,7 @@ function requestRatings(
     if (current !== worker) {
       return;
     }
-    rows.forEach((row) => {
-      row.error = true;
-    });
-    stopRatings();
-    onReady();
+    fail();
   };
   current.postMessage(context);
 }
@@ -386,11 +393,12 @@ function backFromPreview(): void {
   (document.getElementById(previewOrigin) ||
     document.getElementById("your-move"))?.focus();
 }
+const practiceEntry = '<button class="btn" id="try-discard" data-click="practice-open">Try a discard</button>';
 function suggestion(): string {
   if (game.pending || game.autoPicking) return "";
   return '<button id="suggest-move" class="btn" data-click="' +
     (game.rules.human ? "human-move" : "score-move") +
-    '">Suggest a move</button>' +
+    '">Suggest a move</button>' + practiceEntry +
     (game.pickError
       ? '<p role="alert">Scores are unavailable. Choose a card or try again.</p>'
       : "");
@@ -444,7 +452,12 @@ function preview(b: GameState): string {
   if (game.pending) {
     const row = game.pending.row, key = game.useSignal ? "focus" : "literal";
     const hint = selectionHint(row, key, game.pending.advice?.[0] !== "Computer suggestion");
-    const odds = oddsText(row, key);
+    const checkingDiscard = row.a[0] === "discard" && row[`${key}CopyRisk`] > 0 &&
+      !row[`${key}Rated`] && !row.error;
+    const status = checkingDiscard ? "Checking safer moves…" :
+      row.error && row.a[0] === "discard" ? "Move comparison unavailable. You can still confirm." : hint;
+    const legal = evaluate().rows;
+    const odds = oddsText(row, key, game.rules, legal);
     const why = game.pending.advice
       ? "<p><b>Why this move</b> · " + game.pending.advice[1] + "</p>"
       : "";
@@ -463,11 +476,11 @@ function preview(b: GameState): string {
         ? "<small>Touches " + (matched.includes(",") ? "slots " : "slot ") +
           matched + "</small>"
         : "") +
-      (hint ? '<p class="move-hint" role="status">' + hint + "</p>" : "") +
-      '<div class="buttons move-preview-actions"><button class="btn primary" data-click="confirm-move">Confirm move</button><button class="btn" data-click="cancel-preview">Go back</button></div>' +
+      (status ? '<p class="move-hint" role="status">' + status + "</p>" : "") +
+      '<div class="buttons move-preview-actions"><button class="btn primary" data-click="confirm-move"' + (checkingDiscard ? " disabled" : "") + '>Confirm move</button><button class="btn" data-click="cancel-preview">Go back</button></div>' +
       '<details class="move-odds"><summary>Odds and rankings</summary><p>' +
       odds + "</p>" + why +
-      rankPair(row, evaluate().rows, false, key) +
+      rankPair(row, legal, false, key) +
       "</details></section>";
   }
   return "";
@@ -490,7 +503,43 @@ function humanOptions(n: number) {
   const el = selectElement("humans"), v = Math.min(n, +el.value);
   el.innerHTML = Array.from({ length: n }, (_, i) => opt(i + 1, v)).join("");
 }
+let practice: PracticeState | null = null;
+let tableNeedsUpdate = false;
+
+function showPractice(focusId: string): void {
+  const panel = document.getElementById("discard-practice");
+  if (!panel || !practice) return;
+  panel.innerHTML = practiceView(practice);
+  const reason = document.getElementById("practice-reason");
+  if (reason instanceof HTMLInputElement) reason.value = practice.reason;
+  document.getElementById(focusId)?.focus();
+}
+function openPractice(): void {
+  if (practice || game.autoPicking || game.curtain && !game.ended) return;
+  const root = tableRoot(), table = document.createElement("div");
+  table.id = "paused-table";
+  table.hidden = true;
+  table.append(...Array.from(root.childNodes));
+  const panel = document.createElement("section");
+  panel.id = "discard-practice";
+  panel.className = "panel";
+  panel.setAttribute("aria-labelledby", "practice-title");
+  root.append(table, panel);
+  practice = initialPractice();
+  tableNeedsUpdate = false;
+  showPractice("practice-title");
+}
+function closePractice(): void {
+  const table = document.getElementById("paused-table");
+  if (!practice || !table) return;
+  practice = null;
+  tableRoot().replaceChildren(...Array.from(table.childNodes));
+  if (tableNeedsUpdate) render();
+  tableNeedsUpdate = false;
+  document.getElementById("try-discard")?.focus();
+}
 function render() {
+  if (practice) { tableNeedsUpdate = true; return; }
   const root = tableRoot(),
     e = game.ended && game.review !== null ? game.log[game.review] : null,
     b = e ? e.s : game.s,
@@ -547,7 +596,7 @@ function render() {
       '</h2><button class="btn primary" data-click="show-table">Show table</button></section>';
     return;
   }
-  const key = (game.reviewAgreement ?? game.useSignal) ? "focus" : "literal";
+  const key = (game.reviewAgreement ?? e?.context.useSignal ?? game.useSignal) ? "focus" : "literal";
   const turnNo = e ? (game.review ?? 0) + 1 : game.log.length + 1;
   const turnOwner = game.ended
     ? "Review"
@@ -558,7 +607,7 @@ function render() {
     turnOwner + " · Turn " + turnNo + "</b><span>" + score(b) +
     "/25 points · " + b.k + " clues · " + b.f + " fuses</span></header>";
   if (game.ended) {
-    html += scoreBreakdown();
+    html += scoreBreakdown() + practiceEntry;
   }
   if (e) {
     html +=
@@ -634,20 +683,10 @@ function render() {
       (key === "focus" ? "selected" : "") +
       ">Agreed guidelines</option></select></label>" + (row[`${key}Rated`]
         ? reviewLessons(e, row, key)
-        : rankPair(row, e.rows, true, key)) +
-      "<p>" + (key === "literal" && row.literalDetail
-        ? row.literalDetail
-        : row.detail) +
-      "</p><details><summary>Compare legal moves</summary><table><tr><th>Move</th><th>Without hindsight</th><th>With hindsight</th></tr>" +
-      e.rows.slice().sort((x, y) =>
-        (x[`${key}Rank`] ?? Infinity) - (y[`${key}Rank`] ?? Infinity)
-      ).map((r) =>
-        "<tr><td>" + label(b, r.a) + "</td><td>" +
-        (r[`${key}Rank`] ?? (r[`${key}Rated`] ? "Outside policy" : "…")) +
-        "</td><td>" +
-        (r[`${key}DealRank`] ?? (r[`${key}Rated`] ? "Outside code" : "…")) +
-        "</td></tr>"
-      ).join("") + "</table></details></section>";
+        : rankPair(row, e.rows, true, key, e.context.rules.human)) +
+      "<p>" + (row.a[0] === "discard" ? oddsText(row, key, e.context.rules, e.rows) :
+        key === "literal" && row.literalDetail ? row.literalDetail : row.detail) +
+      "</p>" + compareMoves(e, key) + "</section>";
     if (b.d.length <= 3) {
       const vals = moves(b).map((a) =>
           best(next(b, a))
@@ -747,6 +786,28 @@ function newGame(): void {
 function connectControls(): void {
   type Handler = (control: HTMLElement) => void;
   const handlers: Record<string, Handler> = {
+    "practice-open": openPractice,
+    "practice-close": closePractice,
+    "practice-card"(el) {
+      if (!practice) return;
+      const input = document.getElementById("practice-reason");
+      if (input instanceof HTMLInputElement) practice.reason = input.value;
+      practice = choosePracticeCard(practice, el.dataset.slot === "keep" ? "keep" : Number(el.dataset.slot));
+      showPractice("");
+      document.querySelector<HTMLElement>('#discard-practice [aria-pressed="true"]')?.focus();
+    },
+    "practice-check"() {
+      if (!practice) return;
+      const input = document.getElementById("practice-reason");
+      if (input instanceof HTMLInputElement) practice.reason = input.value;
+      practice = commitPractice(practice);
+      showPractice("practice-feedback");
+    },
+    "practice-next"() {
+      if (!practice) return;
+      practice = nextPractice(practice);
+      showPractice("practice-title");
+    },
     "bot-strength"(el) {
       if (
         el instanceof HTMLSelectElement &&
@@ -874,6 +935,10 @@ function connectControls(): void {
     },
   };
   document.addEventListener("keydown", (event) => {
+    if (practice) {
+      if (event.key === "Escape") { event.preventDefault(); closePractice(); }
+      return;
+    }
     if (event.key === "Escape" && game.pending) {
       event.preventDefault();
       backFromPreview();

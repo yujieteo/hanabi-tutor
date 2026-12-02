@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { evaluate, game, initEngine, recommendedRow, seatGuidelines, start } from "../dist/core.js";
+import { selectionHint } from "../dist/review.js";
+
+await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
+
+// Four complete stacks and the red four give 24. The only scoring card is R5.
+// Construct the public discards by accounting for every physical card in the box.
+function position({ hand, deck, masks, fuses = 2 }) {
+  game.players = 2;
+  game.strategyMode = "human";
+  game.rules = seatGuidelines(2, "human");
+  start();
+  const partner = deck.length ? [20, 21, 22, 23, 15] : [20, 21, 22, 23];
+  game.s = {
+    p: 0, h: [hand, partner], d: deck, t: [4, 5, 5, 5, 5],
+    k: 1, f: fuses, last: deck.length ? -1 : 1,
+  };
+  game.possible = [masks, partner.map(c => [c])];
+  game.literalPossible = structuredClone(game.possible);
+  const copies = [3, 2, 2, 2, 1];
+  game.discards = Array.from({length: 25}, (_, id) =>
+    copies[id % 5] - Number(id % 5 < game.s.t[Math.floor(id / 5)]));
+  for (const card of [...hand, ...partner, ...deck]) game.discards[card]--;
+  assert.ok(game.discards.every(count => count >= 0), "fixture must conserve each physical card");
+  game.cached = null;
+  const evaluation = evaluate(true);
+  const publicRows = evaluation.rows.map(row => ({
+    move: row.a, odds: row.playOdds, loss: row.expectedLoss, detail: row.detail,
+    views: ["focus", "literal"].map(key => ({
+      rank: row[key + "Rank"], score: row[key], restriction: row[key + "Restriction"],
+      oddsOf25: row[key + "Perfect"], hint: selectionHint(row, key),
+      copyRisk: row[key + "CopyRisk"], copyLoss: row[key + "CopyLoss"],
+      comparison: row[key + "DiscardEvidence"],
+    })),
+  }));
+  return {
+    ...evaluation, publicRows,
+    recommendation: recommendedRow(evaluation.rows).a,
+    play: (slot) => evaluation.rows.find(row => row.a[0] === "play" && row.a[1] === slot),
+  };
+}
+
+test("final turn: both hidden red slots have equal live odds, only the actual five scores in hindsight", () => {
+  const masks = [[0, 4], [0, 4], [5], [10], [15]];
+  const original = position({hand: [4, 0, 5, 10, 15], deck: [], masks});
+  const swapped = position({hand: [0, 4, 5, 10, 15], deck: [], masks});
+  assert.deepEqual(original.publicRows, swapped.publicRows);
+  assert.deepEqual(original.recommendation, swapped.recommendation);
+  for (const result of [original, swapped]) {
+    for (const slot of [0, 1]) {
+      assert.equal(result.risk[slot].prob, .5);
+      assert.equal(result.risk[slot].mean, .5);
+      assert.equal(result.risk[slot].five, .5);
+      for (const key of ["focus", "literal"]) {
+        const play = result.play(slot);
+        assert.equal(play[key + "Rank"], 1);
+        assert.equal(play[key], 24.5); // 1/2 × 25 + 1/2 × 24
+        assert.equal(play[key + "Perfect"], .5);
+      }
+    }
+    assert.equal(result.risk[2].prob, 0);
+  }
+  for (const key of ["focus", "literal"]) {
+    assert.equal(original.play(0)[key + "Deal"], 25);
+    assert.equal(swapped.play(0)[key + "Deal"], 24);
+    assert.equal(original.play(0)[key + "DealRank"], 1);
+    assert.equal(swapped.play(1)[key + "DealRank"], 1);
+    assert.ok(swapped.play(0)[key + "DealRank"] > 1);
+  }
+  const lastFuse = position({hand: [4, 0, 5, 10, 15], deck: [], masks, fuses: 1});
+  for (const key of ["focus", "literal"]) {
+    assert.equal(lastFuse.play(0)[key], 12.5); // 1/2 × 25 + 1/2 × 0
+    const pass = lastFuse.rows.find(row => row.a[0] === "discard" && row.a[1] === 2);
+    assert.equal(pass[key], 24);
+    assert.equal(pass[key + "Rank"], 1);
+  }
+});
+
+test("moving the unseen five between a hidden slot and the draw pile preserves all pre-move hints and ratings", () => {
+  const masks = [[0, 4], [0], [5], [10], [15]];
+  const held = position({hand: [4, 0, 5, 10, 15], deck: [0], masks, fuses: 1});
+  const undealt = position({hand: [0, 0, 5, 10, 15], deck: [4], masks, fuses: 1});
+  assert.equal(held.risk[0].prob, .5);
+  assert.deepEqual(held.publicRows, undealt.publicRows);
+  assert.deepEqual(held.recommendation, undealt.recommendation);
+  for (const key of ["focus", "literal"]) {
+    assert.equal(held.play(0)[key + "Exact"], true);
+    assert.equal(held.play(0)[key + "Orders"], 2);
+    assert.equal(held.play(0)[key + "Deal"], 25);
+    assert.equal(undealt.play(0)[key + "Deal"], 0);
+  }
+});
