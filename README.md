@@ -4,7 +4,7 @@
 
 Practise five-colour Hanabi with two to five players. Preview a move, play it, then review what you knew at the time. Bots run in your browser. Friends can share one device.
 
-[Tactics mode](https://yujieteo.github.io/hanabi-tutor/?mode=tactics) teaches five skills through short hands. Try a guided decision, then apply the idea to a different hand. After the five skills, try the optional endgame lesson on timing the final draw. Your browser saves your place.
+[Tactics mode](https://yujieteo.github.io/hanabi-tutor/?mode=tactics) teaches five skills through short hands. Try a guided decision, then apply the idea to a different hand. After the five skills, practise timing the final draw, then decide when to risk the last fuse. Your browser saves your place.
 
 ## Self-host
 
