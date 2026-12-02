@@ -123,6 +123,12 @@ export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
         (lost === 1 ? " point" : " points") + " out of reach."
       : "This discard kept every reachable rank in play.";
     const evidence = r[`${key}DiscardEvidence`];
+    if (lost && !evidence) {
+      const risk = r[`${key}CopyRisk`];
+      const before = risk === 1 ? "You could tell this slot held a needed last copy." :
+        "Before the reveal, this slot had a " + percentChance(risk) + " chance of holding a needed last copy.";
+      return before + " " + outcome + " No safer move showed a clear scoring advantage.";
+    }
     const decision = evidence ?
       label(e.s, evidence.alternative, false) + " exposed the team to less last-copy loss and scored " +
         pointAmount(evidence.gap) + " more points on average from what you knew."
