@@ -109,7 +109,9 @@ test("review explains the safe alternative only after the learner commits", () =
     const [visible, details] = feedback.split("<details>");
     assert.ok(visible.includes(safe.explanation));
     assert.ok(!visible.includes(risky.explanation));
-    assert.equal(details.includes(risky.explanation), choice === risky);
+    const riskyOdds = details.split("<li>").find(item => item.startsWith("Slot " + risky.slot + " · "));
+    assert.ok(riskyOdds.includes("25% chance"));
+    assert.ok(riskyOdds.includes(risky.explanation));
     assert.ok(!details.includes(safe.explanation));
   }
 });
