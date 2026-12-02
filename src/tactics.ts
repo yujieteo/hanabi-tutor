@@ -240,7 +240,23 @@ const tactics: Tactic[] = [
   },
 ];
 
-type Extension = Omit<Tactic, "hands"> & { hands: [Hand, Hand, Hand, Hand, Hand] };
+type Extension = Omit<Tactic, "hands"> & { hands: [Hand, Hand, Hand, Hand, Hand, Hand, Hand] };
+
+// The two positions differ only in which teammate already knows a scoring five.
+const firstRecipientHand = 5;
+function recipientHand(ready: "Bea" | "Dara"): Hand {
+  const beaReady = ready === "Bea";
+  return {
+    facts: "Only you, Bea and Dara have turns left, in that order. One clue remains. Each holds a White 2 that a 2 clue would identify. " +
+      (beaReady ? "Bea knows her Green 5. Dara has no known play." : "Dara knows her Blue 5. Bea has no known play."),
+    stacks: [["White", 1], ["Green", 4], ["Blue", 4]],
+    question: "Who needs the 2 clue so both teammates can score?",
+    choices: ["Clue 2 to Bea", "Clue 2 to Dara"], correct: beaReady ? 1 : 0,
+    hint: "Which teammate can already score on their final turn?",
+    reason: beaReady ? "Bea can play Green 5. Cluing Dara lets her finish with White 2." :
+      "Cluing Bea lets her play White 2. Dara can then score her known Blue 5.",
+  };
+}
 
 const endgame: Extension = {
   title: "Play the endgame",
@@ -285,6 +301,8 @@ const endgame: Extension = {
       hint: "Which stack must advance before their known card will fit?",
       reason: "Your Blue 3 opens their Blue 4. Playing Yellow 4 leaves their Blue 4 waiting for a turn that will never come.",
     },
+    recipientHand("Dara"),
+    recipientHand("Bea"),
   ],
 };
 
@@ -518,6 +536,22 @@ export function startSetupHand(state: TacticsState): TacticsState {
   return freshHand({ ...state, endgameCompleted: true }, 3);
 }
 
+function canTryRecipient(state: TacticsState): boolean {
+  return state.endgameActive && state.turnCountPlayers === undefined &&
+    (state.hand === 3 || state.hand === 4) && isCorrect(state, currentHand(state));
+}
+
+export function standaloneRecipientHand(): TacticsState {
+  return freshHand({
+    level: tactics.length, reviewing: false, missed: [], endgameActive: true,
+    endgameCompleted: true, fuseActive: false, fuseCompleted: false,
+  }, firstRecipientHand);
+}
+
+export function startRecipientHand(state: TacticsState): TacticsState {
+  return canTryRecipient(state) ? freshHand(state, firstRecipientHand) : state;
+}
+
 export function startLastFuse(state: TacticsState): TacticsState {
   if (!tacticsComplete(state) || !state.endgameCompleted) return state;
   return freshHand({ ...state, fuseActive: true }, 0);
@@ -546,6 +580,10 @@ export function nextTactic(state: TacticsState): TacticsState {
   if (state.turnCountPlayers !== undefined) {
     if (!correct) return { ...state, choice: null };
     return state.hand === firstTurnCountHand ? freshHand(state, state.hand + 1) : leaveTurnCount(state);
+  }
+  if (state.endgameActive && state.hand >= firstRecipientHand) {
+    if (!correct) return { ...state, choice: null };
+    return state.hand === firstRecipientHand ? freshHand(state, state.hand + 1) : leaveEndgame(state);
   }
   if (inRememberedColour(state)) {
     if (!correct) return { ...state, choice: null };
@@ -638,7 +676,7 @@ export function tacticsComplete(state: TacticsState): boolean {
   return state.level === tactics.length && !state.reviewing && !inExtension(state);
 }
 
-export function tacticsView(state: TacticsState, personalTurn?: number, exhausted = false, replayTurn?: number): string {
+export function tacticsView(state: TacticsState, personalTurn?: number, exhausted = false, replayTurn?: number, standaloneRecipient = false): string {
   const returnLabel = replayTurn === undefined ? "Back to table" : "Back to turn " + replayTurn;
   const close = '<button class="btn" data-click="tactic-close">' + returnLabel + '</button>';
   const level = skillIndex(state), skill = currentSkill(state);
@@ -658,7 +696,8 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
   const hand = currentHand(state), answered = state.choice !== null;
   const remembering = inRememberedColour(state);
   const counting = state.turnCountPlayers !== undefined;
-  const title = '<h2 id="tactic-title" tabindex="-1">' + (counting ? 'Count the final turns' : remembering ? 'Remember a colour clue' : skill.title) + '</h2>';
+  const choosingRecipient = state.endgameActive && !counting && state.hand >= firstRecipientHand;
+  const title = '<h2 id="tactic-title" tabindex="-1">' + (choosingRecipient ? 'Choose who to clue' : counting ? 'Count the final turns' : remembering ? 'Remember a colour clue' : skill.title) + '</h2>';
   const table = counting ? state.turnCountPlayers + " players" :
     state.endgameActive && state.hand >= 3 ? "Five players" : "Two players";
   const progress = replayTurn !== undefined ? '<p>Practice hand for turn ' + replayTurn + '</p>' : remembering ? '<p>Three players · ' + (state.hand === firstRememberedHand ? 'Guided hand' : 'Your check') + '</p>' : inExtension(state) ? '<p>' + table + ' · ' + (state.hand === 0 || (counting && state.hand === firstTurnCountHand) ? 'Guided hand' : 'Your check') + '</p>' :
@@ -693,16 +732,16 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
       ? '<details><summary>See a five-player example</summary><p>With five turns left, seat 1 knew they held White 5. Seat 2 clued White to seat 4, who played White 4. Seat 1 then scored White 5. Cluing Blue to the next player scored only Blue 3 on the same deal.</p></details>' : correct && state.endgameActive && state.hand === 0
       ? '<details><summary>See a played example</summary><p>With 23 points, one player knew their Red 5 and could see their partner’s Yellow 5. Cluing 5 let the partner score first, then Red 5 finished the game. Playing Red 5 first left the partner guessing. On this deal they discarded Yellow 5 and finished at 24.</p></details>' : canTrySetup(state)
       ? '<details><summary>See a played example</summary><p>At 22 points, a Blue clue let the partner play Blue 4 and draw the last card. Red 5 and Blue 5 finished the game at 25. On the same deal, playing Red 5 first left the same bots at 24.</p></details>' : '';
-    const next = counting ? (!correct ? 'Try again' : state.hand === firstTurnCountHand ? 'Try a new hand' : 'Continue endgame check') : remembering ? (!correct ? 'Try again' : state.hand === firstRememberedHand ? 'Try a new hand' : 'Continue clue practice') : correct && state.reviewing ? 'Finish review' : correct ? (state.hand === 0 || (state.fuseActive && state.hand === 2) ? 'Try a new hand' :
+    const next = choosingRecipient ? (!correct ? 'Try again' : state.hand === firstRecipientHand ? 'Try a new hand' : 'Finish endgame') : counting ? (!correct ? 'Try again' : state.hand === firstTurnCountHand ? 'Try a new hand' : 'Continue endgame check') : remembering ? (!correct ? 'Try again' : state.hand === firstRememberedHand ? 'Try a new hand' : 'Continue clue practice') : correct && state.reviewing ? 'Finish review' : correct ? (state.hand === 0 || (state.fuseActive && state.hand === 2) ? 'Try a new hand' :
       state.fuseActive ? 'Finish last fuse' : state.endgameActive ? 'Finish endgame' : state.level === tactics.length - 1 ? 'Finish tactics' : 'Next tactic') :
       state.hand === 0 ? 'Try again' : 'Try another hand';
-    const setup = canTryTurnCount(state) ? '<button class="btn" data-click="tactic-turn-count">Count the final turns</button>' : canTryRememberedColour(state) ? '<button class="btn" data-click="tactic-remember">Try a three-player clue</button>' : canTrySetup(state) ? '<button class="btn" data-click="tactic-setup">Try a five-player hand</button>' : '';
+    const setup = canTryRecipient(state) ? '<button class="btn" data-click="tactic-recipient">Choose who to clue</button>' : canTryTurnCount(state) ? '<button class="btn" data-click="tactic-turn-count">Count the final turns</button>' : canTryRememberedColour(state) ? '<button class="btn" data-click="tactic-remember">Try a three-player clue</button>' : canTrySetup(state) ? '<button class="btn" data-click="tactic-setup">Try a five-player hand</button>' : '';
     feedback = '<div class="practice-result"><h3 id="tactic-feedback" tabindex="-1">' +
       (correct ? 'Correct' : 'Look again') + '</h3><p>' + (correct ? hand.reason : hand.hint) +
-      '</p>' + playedExample + (correct && replayTurn !== undefined ? '' :
+      '</p>' + playedExample + (correct && (replayTurn !== undefined || (standaloneRecipient && state.hand === firstRecipientHand + 1)) ? '' :
         '<button class="btn primary" data-click="tactic-next">' + next + '</button>') + setup + '</div>';
   }
-  const back = replayTurn !== undefined ? '' : counting ? (state.hand === firstTurnCountHand || !isCorrect(state, hand) ?
+  const back = replayTurn !== undefined || standaloneRecipient ? '' : counting ? (state.hand === firstTurnCountHand || !isCorrect(state, hand) ?
     '<button class="btn" data-click="tactic-turn-count-back">Back to endgame check</button>' : '') : remembering && !(state.hand > firstRememberedHand && isCorrect(state, hand)) ? '<button class="btn" data-click="tactic-remember-back">Back to clue practice</button>' : inExtension(state) ? '<button class="btn" data-click="tactic-endgame-back">Back to tactics</button>' : '';
   const facts = hand.facts && hand.choiceFaces ? hand.facts.replace(/(Red|Yellow|Green|Blue|White) ([1-5])\b/g, "$1&nbsp;$2") : hand.facts;
   const copyFacts = hand.showUnseenCopies
