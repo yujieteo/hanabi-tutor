@@ -542,3 +542,42 @@ test("the five-player setup gives the final teammate a scoring turn in both poss
     assert.equal(Math.max(...finishes), expected);
   }
 });
+
+test("five-player choices keep slot, possible faces and likelihood together after shuffling", () => {
+  for (const hand of [3, 4]) {
+    const possibilities = hand === 3 ? ["Blue 3", "Green 3"] : ["Blue 3"];
+    const cards = [
+      { slot: 2, faces: possibilities, correct: hand === 4 },
+      { slot: 4, faces: ["Yellow 4"], correct: hand === 3 },
+    ];
+    for (const flipped of [false, true]) {
+      const state = initialTactics(JSON.stringify({ level: 5, hand, choice: null, flipped, missed: [],
+        reviewing: false, endgameActive: true, endgameCompleted: true }));
+      const before = tacticsView(state);
+      const facts = before.slice(0, before.indexOf('id="tactic-question"'));
+      assert.doesNotMatch(facts, /slot [24]|equally likely/i);
+      const choices = [...before.matchAll(/<button\b([^>]*\bdata-choice="(\d+)"[^>]*)>([\s\S]*?)<\/button>/g)];
+      assert.equal(choices.length, 2);
+      for (const { slot, faces, correct } of cards) {
+        const label = "Play slot " + slot;
+        const displayed = option(state, label);
+        const [, attributes, , contents] = choices.find(([, , index]) => Number(index) === displayed);
+        const description = faces.join(" or ") + (faces.length > 1 ? ", equally likely" : "");
+        assert.ok(attributes.includes('aria-label="' + label + ", " + description + '"'));
+        const visible = contents.replaceAll(/<[^>]+>/g, " ").replaceAll(/\s+/g, " ");
+        assert.match(visible, new RegExp("slot " + slot, "i"));
+        const faceLabels = [...contents.matchAll(/class="tactic-colour">([^<]+)<\/span>\s*<span class="tactic-rank">(\d+)</g)]
+          .map(([, colour, rank]) => colour + " " + rank);
+        assert.deepEqual(faceLabels, faces);
+        for (const face of faces) assert.ok(visible.includes(face), visible);
+        assert.equal(/equally likely/i.test(visible), faces.length > 1);
+        const answered = resume(chooseTactic(state, displayed));
+        assert.equal(option(answered, label), displayed);
+        assert.match(tacticsView(answered), correct ? />Correct</ : />Look again</);
+        const next = nextTactic(answered);
+        if (correct) assert.equal(next.endgameActive, false);
+        else assert.equal(next.hand, hand === 3 ? 4 : 3);
+      }
+    }
+  }
+});

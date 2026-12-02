@@ -7,6 +7,7 @@ type TacticCard = [colour: string, rank: number];
 
 interface Hand {
   cards?: TacticCard[];
+  choiceFaces?: [TacticCard[], TacticCard[]];
   facts: string;
   question: string;
   choices: [string, string];
@@ -228,14 +229,16 @@ const endgame: Extension = {
       reason: "Clue 5 marks just their Blue 5. Your partner can play Blue 5 on the final turn.",
     },
     {
-      facts: "Yellow needs 4. Blue and Green need 3. The final player knows their Yellow 5. You see their Blue 3 marked as a 3. Their other cards cannot score on the final turn. Slot 2 is Blue 3 or Green 3, equally likely. Slot 4 is Yellow 4.",
+      facts: "Yellow needs 4. Blue and Green need 3. The final player knows their Yellow 5. You see their Blue 3 marked as a 3. Their other cards cannot score on the final turn.",
+      choiceFaces: [[["Blue", 3], ["Green", 3]], [["Yellow", 4]]],
       question: "Which sure play guarantees a point on the next turn too?",
       choices: ["Play slot 2", "Play slot 4"], correct: 1,
       hint: "After each play, check what the final player will be able to score.",
       reason: "Yellow 4 opens their known Yellow 5 every time (100%). After slot 2, their Blue 3 can score only if you played Green 3 (50%).",
     },
     {
-      facts: "Two turns left. Blue needs a 3 and Yellow needs a 4. The final player knows their Blue 4. Their other cards are already built. Your slot 2 is Blue 3. Slot 4 is Yellow 4.",
+      facts: "Two turns left. Blue needs a 3 and Yellow needs a 4. The final player knows their Blue 4. Their other cards are already built.",
+      choiceFaces: [[["Blue", 3]], [["Yellow", 4]]],
       question: "Which play sets up the last point?",
       choices: ["Play slot 2", "Play slot 4"], correct: 0,
       hint: "Which stack must advance before their known card will fit?",
@@ -410,6 +413,11 @@ function choiceAttributes(state: TacticsState, index: number): string {
   return ' data-click="tactic-choice" data-choice="' + index + '"' + selection;
 }
 
+function tacticFace([colour, value]: TacticCard): string {
+  return '<span class="tactic-face" data-tone="' + shade(suits.indexOf(colour), value) +
+    '"><span class="tactic-colour">' + colour + '</span> <span class="tactic-rank">' + value + '</span></span>';
+}
+
 function clueHandView(state: TacticsState, hand: Hand): string {
   if (!hand.cards) return "";
   const colourChoice = state.hand > 0 && state.choice !== null
@@ -418,9 +426,7 @@ function clueHandView(state: TacticsState, hand: Hand): string {
     const suit = suits.indexOf(colour), slot = "Slot " + (index + 1);
     const answer = state.hand === 0 ? hand.choices.indexOf(slot) : -1;
     const card = ' class="tactic-hand-card" data-suit="' + suit + '"';
-    const face = '<span class="tactic-slot">' + slot + '</span><span class="tactic-face" data-tone="' +
-      shade(suit, value) + '"><span class="tactic-colour">' + colour +
-      '</span> <span class="tactic-rank">' + value + '</span></span>';
+    const face = '<span class="tactic-slot">' + slot + '</span>' + tacticFace([colour, value]);
     const marked = answer >= 0 || colour === colourChoice;
     const mark = marked ? '<span class="tactic-mark">Clued</span>' : '';
     const markAttr = marked ? ' data-marked="true"' : '';
@@ -461,8 +467,18 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
   const rule = state.hand === 0 ? '<p>' + skill.rule + '</p>' : level === 3
     ? '<details><summary>Table agreement</summary><p>' + skill.rule + '</p></details>' : '';
   const choices = state.flipped ? [...hand.choices].reverse() : hand.choices;
-  const buttons = choices.map((label, i) =>
-    '<button type="button" class="btn"' + choiceAttributes(state, i) + '>' + (hand.cards && state.hand > 0 ? 'Clue ' : '') + label + '</button>').join('');
+  const buttons = choices.map((label, i) => {
+    const attributes = choiceAttributes(state, i);
+    const faces = hand.choiceFaces?.[state.flipped ? 1 - i : i];
+    if (!faces) return '<button type="button" class="btn"' + attributes + '>' +
+      (hand.cards && state.hand > 0 ? 'Clue ' : '') + label + '</button>';
+    const ambiguous = faces.length > 1;
+    const names = faces.map(([colour, value]) => colour + ' ' + value).join(' or ');
+    return '<button type="button" class="btn setup-choice" aria-label="' + label + ', ' + names +
+      (ambiguous ? ', equally likely' : '') + '"' + attributes + '><span class="setup-slot">' + label +
+      '</span><span class="setup-faces">' + faces.map(tacticFace).join('<span class="setup-or">or</span>') +
+      '</span>' + (ambiguous ? '<small class="setup-odds">Equally likely</small>' : '') + '</button>';
+  }).join('');
   const actions = state.hand === 0 && hand.cards ? '' :
     '<div class="handrow practice-cards" role="group" aria-labelledby="tactic-question">' + buttons + '</div>';
   let feedback = '';
@@ -479,6 +495,7 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
       '</p>' + playedExample + '<button class="btn primary" data-click="tactic-next">' + next + '</button>' + setup + '</div>';
   }
   const back = inExtension(state) ? '<button class="btn" data-click="tactic-endgame-back">Back to tactics</button>' : '';
-  return title + progress + rule + '<p>' + hand.facts + '</p><h3 id="tactic-question">' + hand.question +
-    '</h3>' + clueHandView(state, hand) + actions + feedback + back + close;
+  const facts = hand.choiceFaces ? hand.facts.replace(/(Red|Yellow|Green|Blue|White) ([1-5])\b/g, "$1&nbsp;$2") : hand.facts;
+  return title + progress + rule + '<p>' + facts + '</p><h3 id="tactic-question">' + hand.question +
+    '</h3>' + clueHandView(state, hand) + actions + feedback + '<div class="buttons">' + back + close + '</div>';
 }
