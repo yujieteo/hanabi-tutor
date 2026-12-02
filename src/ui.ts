@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { initialTactics, chooseTactic, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, leaveEndgame, tacticsComplete, tacticsView, type TacticsState } from "./tactics.js";
 import { createPersonalPractice, emptyPracticeHistory, recordPractice, type PracticeHistory, type PersonalPracticeCase } from "./personal-practice.js";
-import { initialReviewPractice, choosePracticeCard, commitPractice, initialPractice, nextPractice, practiceView, type PracticeRound, type PracticeState } from "./transfer.js";
+import { initialRiskExample, initialReviewPractice, choosePracticeCard, commitPractice, initialPractice, nextPractice, practiceView, type PracticeRound, type PracticeState } from "./transfer.js";
 import { initEngine } from "./engine.js";
 import type {
   Advice,
@@ -623,8 +623,9 @@ function closePractice(): void {
   const table = document.getElementById("paused-table");
   if ((!practice && !tactics) || !table) return;
   if (practice && tactics) {
+    const focus = practice.reviewHand?.source === "sample" ? "tactic-risk-example" : "tactic-personal";
     practice = null;
-    updateTactics(tactics, "tactic-personal");
+    updateTactics(tactics, focus);
     return;
   }
   tacticsHand = null;
@@ -924,6 +925,11 @@ function connectControls(): void {
     },
     "tactic-review"() {
       if (tactics) updateTactics(reviewTactic(tactics), "tactic-title");
+    },
+    "tactic-risk-example"() {
+      if (!tactics || !tacticsComplete(tactics) || practice || tacticsHand) return;
+      practice = initialRiskExample();
+      showPractice("practice-title");
     },
     "tactic-personal"() {
       if (!tactics || !tacticsHand || practice || botSeat(liveReviewSeat()) || (!game.ended && (game.curtain || game.autoPicking))) return;

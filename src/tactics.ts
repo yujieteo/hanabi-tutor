@@ -522,7 +522,8 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
   if (!skill) {
     const nextReview = tactics[state.missed[0]];
     const review = nextReview ? '<button class="btn primary" data-click="tactic-review">Review: ' + nextReview.title + '</button>' : "";
-    const personal = personalTurn === undefined ? "" : '<button class="btn" id="tactic-personal" data-click="tactic-personal">Try a discard from turn ' + personalTurn + '</button>';
+    const personal = personalTurn === undefined
+      ? '<button class="btn" id="tactic-risk-example" data-click="tactic-risk-example">Compare two risky discards</button>' : '<button class="btn" id="tactic-personal" data-click="tactic-personal">Try a discard from turn ' + personalTurn + '</button>';
     const extension = '<button class="btn" id="tactic-endgame" data-click="tactic-endgame">' +
       (state.endgameCompleted ? 'Replay the endgame' : 'Play the endgame') + '</button>';
     const fuse = state.endgameCompleted ? '<button class="btn" id="tactic-fuse" data-click="tactic-fuse">' +

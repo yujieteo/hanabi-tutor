@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { act, chooseBot, game, initEngine, over, seatGuidelines, start } from "../dist/core.js";
 import { createPersonalPractice, emptyPracticeHistory, recordPractice } from "../dist/personal-practice.js";
 
-import { choosePracticeCard, commitPractice, initialReviewPractice, practiceView } from "../dist/transfer.js";
+import { choosePracticeCard, commitPractice, initialReviewPractice, initialRiskExample, practiceView } from "../dist/transfer.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
 
@@ -217,4 +217,81 @@ test("moving slots or reordering possible faces cannot reintroduce a graded deci
   const count = elsewhere.decisions.size;
   recordPractice(elsewhere, otherOdds);
   assert.equal(elsewhere.decisions.size, count + 1);
+});
+
+function humanReplay(seed, t) {
+  t.mock.method(Math, "random", () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32));
+  game.players = 2;
+  game.strategyMode = "human";
+  game.rules = seatGuidelines(2, "human");
+  game.useSignal = true;
+  start();
+  while (!over(game.s)) act(chooseBot());
+  return game.log;
+}
+
+test("the less frequent loss can cost more points on a real two-risk turn", t => {
+  const replay = humanReplay(2, t);
+  const hand = createPersonalPractice(replay, 0, 56);
+  assert.equal(hand.turn, 57);
+  assert.equal(hand.safeSlot, null);
+  assert.equal(hand.preferredSlot, 1);
+  const sample = initialRiskExample();
+  const { source, reverseChoices, ...sampleFacts } = sample.reviewHand;
+  assert.equal(source, "sample");
+  assert.equal(typeof reverseChoices, "boolean");
+  assert.deepEqual(JSON.parse(JSON.stringify(sampleFacts)), JSON.parse(JSON.stringify(hand)));
+  assert.match(practiceView(sample), /id="practice-title"[^>]*>Sample game · Turn 57</);
+  const [blue, redOrGreen] = hand.cards;
+  assert.deepEqual([blue.slot, blue.possibilities, blue.weights, blue.losses], [1, [17], [1], [1]]);
+  assert.deepEqual([redOrGreen.slot, redOrGreen.possibilities, redOrGreen.weights, redOrGreen.losses],
+    [2, [2, 12], [.5, .5], [0, 3]]);
+  assert.deepEqual([blue.risk, redOrGreen.risk], [1, .5]);
+  assert.deepEqual([blue.expectedLoss, redOrGreen.expectedLoss], [1, 1.5]);
+  assert.deepEqual(hand.stacks, [3, 3, 2, 1, 2]);
+  assert.equal(hand.discards[18], 2); // Blue 4 is blocked, so losing Blue 3 costs only one.
+  assert.equal(hand.discards[12], 1); // Green 3 is the last copy on a still-open path through 5.
+
+  for (const card of hand.cards) {
+    const selected = choosePracticeCard(initialReviewPractice(hand, 56), card.slot);
+    const before = practiceView(selected);
+    assert.match(before, /Which of these two discards costs fewer reachable points on average\?/);
+    assert.match(before, /Blue 3/);
+    assert.match(before, /Green 3/);
+    assert.match(before, /Red 3/);
+    assert.match(before, /50%/);
+    assert.match(before, /100%/);
+    assert.doesNotMatch(before, /1\.5|last reachable copy|id="practice-feedback"/);
+    const graded = commitPractice(selected);
+    assert.equal(graded.correctCount, Number(card.slot === 1));
+    const after = practiceView(graded);
+    const feedback = after.split('id="practice-feedback"')[1];
+    assert.match(feedback.split("<details>")[0], /Slot 1 costs fewer points on average/);
+    assert.match(feedback.split("<details>")[0], /1\.5/);
+    assert.ok(feedback.includes(blue.explanation));
+    assert.ok(feedback.includes(redOrGreen.explanation));
+    assert.doesNotMatch(feedback, /safe discard|was safe to discard/i);
+  }
+
+  // The acting player's hand and the draw order are private. Change both
+  // while retaining the same publicly visible cards and permitted faces.
+  const alternative = structuredClone(replay);
+  const ctx = alternative[56].context;
+  const slot = 1;
+  const other = redOrGreen.possibilities.find(id => id !== ctx.s.h[0][slot]);
+  const drawIndex = ctx.s.d.indexOf(other);
+  assert.ok(drawIndex >= 0);
+  [ctx.s.h[0][slot], ctx.s.d[drawIndex]] = [ctx.s.d[drawIndex], ctx.s.h[0][slot]];
+  ctx.s.d.reverse();
+  assert.deepEqual(createPersonalPractice(alternative, 0, 56), hand);
+});
+
+test("a tie between the final Green 5 and Blue 5 cannot be graded as a mistake", t => {
+  const row = humanReplay(4, t)[56];
+  assert.equal(row.context.s.p, 0);
+  assert.deepEqual(row.context.s.t, [5, 5, 3, 3, 5]);
+  assert.equal(row.context.discards[13], 1); // Green 4 remains reachable.
+  assert.equal(row.context.discards[18], 1); // Blue 4 remains reachable.
+  assert.deepEqual(row.context.possible[0].slice(0, 2), [[14], [19]]);
+  assert.equal(createPersonalPractice([row], 0, 0), null);
 });
