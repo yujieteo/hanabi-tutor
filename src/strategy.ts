@@ -2,6 +2,7 @@
 import {
   allMask,
   counts,
+  sharedUnseenCopies,
   maskFor,
   material,
   rank,
@@ -61,13 +62,7 @@ function oldestUnmarked(hand: number[]): number {
 // Both players can do this count. A clue giver must leave their own hand
 // among the unknowns when estimating what a teammate can already deduce.
 function unseenCopies(w: Simulation, holder: number): number[] {
-  const copies = w.remaining.slice();
-  for (let seat = 0; seat < w.h.length; seat++) {
-    if (seat !== holder && seat !== w.p) {
-      for (const card of w.h[seat]) copies[card]--;
-    }
-  }
-  return copies;
+  return sharedUnseenCopies(w.remaining, w.h, w.p, holder);
 }
 
 function liveMask(copies: number[]): number {

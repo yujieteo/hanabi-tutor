@@ -21,6 +21,17 @@ export function groupedFaces(ids: readonly number[]): string | undefined {
   }
 }
 
+// A clue giver and recipient both see every hand except their own two.
+export function sharedUnseenCopies(remaining: number[], hands: number[][], viewer: number, holder: number) {
+  const copies = remaining.slice();
+  for (const [seat, hand] of hands.entries()) {
+    if (seat !== viewer && seat !== holder) {
+      for (const card of hand) copies[card]--;
+    }
+  }
+  return copies;
+}
+
 export const colours = 5;
 export function material(stacks: number[], remaining: number[]) {
   const tops = stacks.map((top, i) => {
