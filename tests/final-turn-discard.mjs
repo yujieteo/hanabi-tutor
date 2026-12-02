@@ -103,3 +103,53 @@ test("the same final-turn evidence gives the same advice after a hidden swap", (
   assert.equal(after.hint, before.hint);
   assert.equal(after.lesson, before.lesson);
 });
+
+test("on one fuse the tutor accepts banking 23 and warns before risking the score", () => {
+  replayToFinal(58129438, true);
+  const banked = score(game.s);
+  assert.equal(game.s.f, 1);
+  assert.equal(banked, 23);
+  for (const rated of [false, true]) {
+    const rows = evaluate(rated).rows;
+    for (const key of ["focus", "literal"]) {
+      const banks = rows.filter(row => row.a[0] !== "play" && !row[key + "Restriction"]);
+      assert.ok(banks.some(row => row.a[0] === "discard"));
+      assert.ok(banks.some(row => row.a[0] === "rank" || row.a[0] === "color"));
+      for (const row of banks) {
+        assert.equal(selectionHint(row, key), "");
+        if (rated) assert.equal(row[key], banked);
+      }
+      const plays = rows.filter(row => row.a[0] === "play");
+      const odds = plays.map(row => (key === "literal" ? row.literalPlayOdds : row.signalPlayOdds) ?? row.playOdds);
+      assert.equal(Math.max(...odds), 0.5);
+      for (const [index, row] of plays.entries()) {
+        const expected = (banked + 1) * odds[index];
+        assert.ok(expected < banked);
+        if (rated) assert.ok(Math.abs(row[key] - expected) < 1e-9);
+        const hint = selectionHint(row, key);
+        assert.match(hint, /last fuse/i);
+        assert.match(hint, /los\w* (?:the |all )?23 points/i);
+        assert.doesNotMatch(hint, /slot|#/i);
+      }
+    }
+  }
+});
+
+test("both equally strong scoring plays on the final fuse are accepted", () => {
+  replayToFinal(18670079, true);
+  assert.equal(game.s.f, 1);
+  assert.equal(score(game.s), 16);
+  for (const rated of [false, true]) {
+    const rows = evaluate(rated).rows;
+    for (const key of ["focus", "literal"]) {
+      for (const slot of [2, 3]) {
+        const row = rows.find(r => r.a[0] === "play" && r.a[1] === slot);
+        const odds = (key === "literal" ? row.literalPlayOdds : row.signalPlayOdds) ?? row.playOdds;
+        assert.equal(odds, 1);
+        assert.equal(row[key + "Restriction"], "");
+        if (rated) assert.equal(row[key], 17);
+        assert.equal(selectionHint(row, key), "");
+      }
+    }
+  }
+});

@@ -27,18 +27,25 @@ import {
   suits,
   who,
 } from "./core.js";
+function publicPlayOdds(row: RatingRow, key: RatingKey) {
+  return (key === "literal" ? row.literalPlayOdds : row.signalPlayOdds) ?? row.playOdds;
+}
+
+function lastPlayGain(state: GameState, odds: number): number {
+  const banked = score(state);
+  return state.f === 1 ? odds * (banked + 1) - banked : odds;
+}
+
 /** A final discard banks the current score. Its opportunity cost is exact
  * before the ratings worker runs, using the acting seat's public odds. */
 function finalScoringPlay(state: GameState, rows: readonly RatingRow[], key: RatingKey) {
   if (state.last !== 1) return null;
-  const banked = score(state);
   let best: { slot: number; odds: number; gain: number } | null = null;
   for (const row of rows) {
     if (row.a[0] !== "play" || row[`${key}Restriction`]) continue;
-    const odds = key === "literal" ? row.literalPlayOdds ?? row.playOdds
-      : row.signalPlayOdds ?? row.playOdds;
+    const odds = publicPlayOdds(row, key);
     if (odds === undefined) continue;
-    const gain = state.f === 1 ? odds * (banked + 1) - banked : odds;
+    const gain = lastPlayGain(state, odds);
     if (gain > (best?.gain ?? 0) + 1e-9) best = { slot: row.a[1], odds, gain };
   }
   return best;
@@ -323,9 +330,33 @@ export function scoreBreakdown() {
       : "") +
     "</section>";
 }
+function lastTurnHint(state: GameState, row: RatingRow, key: RatingKey): string | null {
+  if (state.last !== 1) return null;
+  const rows = evaluate().rows;
+  if (!rows.some(other => other.a[0] !== "play" && !other[`${key}Restriction`])) return null;
+  const isPlay = row.a[0] === "play";
+  const odds = isPlay ? publicPlayOdds(row, key) : 0;
+  if (odds === undefined) return null;
+  const gain = isPlay ? lastPlayGain(state, odds) : 0;
+  if (gain < -1e-9) {
+    const banked = score(state);
+    const cost = "A miss on the last fuse loses " + banked + (banked === 1 ? " point." : " points.");
+    return odds === 0 ? "No possible face scores here. " + cost : cost + " Is the extra point worth the risk?";
+  }
+  if (row[`${key}Restriction`]) return null;
+  const best = finalScoringPlay(state, rows, key);
+  if (!best || gain + 1e-9 >= best.gain) return "";
+  if (isPlay) return "Compare the chances of scoring with the fuses left.";
+  if (best.odds >= 1 - 1e-10) return "This is the last turn. Can your clues identify a certain point?";
+  return state.f > 1 ? "This is the last turn. Could a spare fuse give the team another point?" :
+    "Compare the chance of gaining a point with the risk of losing the current score.";
+}
+
 /** Pre-move evidence only. Safe to show before the player commits. */
 export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = true): string {
   const [action, value, seat] = row.a;
+  const finalHint = lastTurnHint(game.s, row, key);
+  if (finalHint !== null) return finalHint;
   const human = useHumanRule && key === "focus" && game.rules.human;
   const advice = human ? memoryAdvice() : null;
   const humanMove = advice?.a;
