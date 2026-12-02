@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { counts, material, rank, suits } from "../dist/cards.js";
 import { shade } from "../dist/table.js";
 import { initEngine, next, over, score } from "../dist/engine.js";
-import { chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, leaveEndgame, startRememberedColour, leaveRememberedColour, tacticsView } from "../dist/tactics.js";
+import { chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, leaveEndgame, startRememberedColour, leaveRememberedColour, startTurnCount, leaveTurnCount, tacticsView } from "../dist/tactics.js";
 
 // Expected actions come from the stacks, public copy counts and table agreement
 // in each position. Match the card or clue so button order can change.
@@ -887,4 +887,99 @@ test("the optional remembered-colour check unlocks after reading the guided clue
     assert.equal(restored.level, 0);
     assert.equal(restored.hand, 0);
   }
+});
+
+test("the optional last-draw drill follows the engine's turn order for every table size", async () => {
+  await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
+  const guide = startEndgame(finishCourse(false));
+  const solved = chooseTactic(guide, option(guide, "Clue 5"));
+  // Build a reachable material layout: reserve played cards, give each seat a
+  // normal-size hand and leave one card in the draw pile; unused copies are discards.
+  function board(players, drawer) {
+    const stacks = [4, 1, 1, 4, 1];
+    const pool = Array.from({ length: 25 }, (_, id) => Array(
+      counts[rank(id)] - Number(rank(id) <= stacks[Math.floor(id / 5)]),
+    ).fill(id)).flat();
+    const take = id => pool.splice(pool.indexOf(id), 1)[0];
+    const hands = Array.from({ length: players }, () => []);
+    hands[players - 1].push(take(4)); // Seat N can score Red 5.
+    hands[players - 2].push(take(19)); // Seat N−1 holds Blue 5.
+    for (const hand of hands) {
+      while (hand.length < (players < 4 ? 5 : 4)) hand.push(pool.shift());
+    }
+    return { p: drawer, h: hands, d: [pool.shift()], t: stacks, k: 7, f: 3, last: -1 };
+  }
+  function pass(s) {
+    const recipient = (s.p + 1) % s.h.length;
+    return next(s, ["rank", rank(s.h[recipient][0]), recipient]);
+  }
+  for (const n of [2, 3, 4, 5]) {
+    const drill = startTurnCount(solved, n);
+    assert.equal(drill.turnCountPlayers, n);
+    assert.equal(drill.hand, 5);
+    let round = next(board(n, n - 2), ["discard", 1]);
+    const order = [];
+    while (!over(round)) {
+      assert.equal(round.last, n - order.length);
+      order.push("Seat " + (round.p + 1));
+      round = pass(round);
+    }
+    assert.equal(order.length, n);
+    assert.equal(order[0], "Seat " + n);
+    assert.equal(order.at(-1), "Seat " + (n - 1));
+    const expected = order.join(" → ");
+    assert.ok(tacticsView(drill).includes("Seat " + (n - 1) + " just drew the last card."));
+    const correct = option(drill, expected);
+    const skipsDrawer = option(drill, order.slice(0, -1).join(" → "));
+    assert.notEqual(correct, skipsDrawer);
+    const wrong = chooseTactic(drill, skipsDrawer);
+    assert.equal(resume(nextTactic(wrong)).hand, 5);
+    const check = resume(nextTactic(chooseTactic(drill, correct)));
+    assert.equal(check.hand, 6);
+    assert.equal(check.turnCountPlayers, n);
+    assert.doesNotMatch(tacticsView(check), /id="tactic-feedback"/);
+    // On the different deal, the learner drew the last card. Play every
+    // intervening seat's legal turn before comparing the final two options.
+    let final = next(board(n, n - 1), ["discard", 1]);
+    for (let seat = 0; seat < n - 1; seat++) {
+      assert.equal(final.p, seat);
+      final = pass(final);
+    }
+    assert.deepEqual([final.last, final.p], [1, n - 1]);
+    const scored = next(final, ["play", 0]);
+    const clued = next(final, ["color", 3, n - 2]);
+    assert.ok(over(scored) && over(clued));
+    assert.equal(score(scored), score(clued) + 1);
+    for (const [choice, correct] of [["Play Red 5", true], ["Clue Blue to seat " + (n - 1), false]]) {
+      const graded = resume(chooseTactic(check, option(check, choice)));
+      assert.match(tacticsView(graded), correct ? />Correct</ : />Look again</);
+      assert.equal(nextTactic(graded).hand, correct ? 1 : 6);
+    }
+    for (const state of [drill, check]) {
+      const restored = resume(state);
+      assert.equal(startTurnCount(restored, n === 5 ? 2 : 5), restored);
+      assert.equal(restored.turnCountPlayers, n);
+      assert.equal(leaveTurnCount(restored).hand, 1);
+    }
+  }
+});
+
+test("the turn-count drill is optional and validates the saved table size", () => {
+  const core = finishCourse(false);
+  const guide = startEndgame(core);
+  const answer = option(guide, "Clue 5");
+  const solved = chooseTactic(guide, answer);
+  for (const locked of [core, guide, chooseTactic(guide, 1 - answer), nextTactic(solved)]) {
+    assert.equal(startTurnCount(locked, 3), locked);
+    assert.doesNotMatch(tacticsView(locked), /data-click="tactic-turn-count"/);
+  }
+  assert.match(tacticsView(solved), /data-click="tactic-turn-count"/);
+  assert.equal(nextTactic(solved).hand, 1);
+  const drill = startTurnCount(solved, 3);
+  for (const n of [undefined, null, "3", 1, 2.5, 6]) {
+    assert.equal(startTurnCount(solved, n), solved);
+    const restored = initialTactics(JSON.stringify({ ...drill, turnCountPlayers: n }));
+    assert.equal(restored.level, 0);
+  }
+  assert.equal(initialTactics(JSON.stringify({ ...guide, hand: 1 })).hand, 1);
 });

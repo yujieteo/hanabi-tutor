@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { startReplayTactic, type ReplayTactic, initialTactics, chooseTactic, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, startRememberedColour, leaveRememberedColour, leaveEndgame, tacticsComplete, tacticsView, type TacticsState } from "./tactics.js";
+import { startReplayTactic, type ReplayTactic, initialTactics, chooseTactic, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, startTurnCount, leaveTurnCount, startRememberedColour, leaveRememberedColour, leaveEndgame, tacticsComplete, tacticsView, type TacticsState } from "./tactics.js";
 import { createPersonalPractice, emptyPracticeHistory, recordPractice, type PracticeHistory, type PersonalPracticeCase } from "./personal-practice.js";
 import { initialRiskExample, nextRiskExample, initialReviewPractice, choosePracticeCard, commitPractice, initialPractice, nextPractice, practiceView, type PracticeRound, type PracticeState } from "./transfer.js";
 import { initEngine } from "./engine.js";
@@ -60,6 +60,7 @@ import {
   dealGuide,
   discardGuide,
   finalTurnOrder,
+  lastDrawPreview,
   pip,
   scaleLegend,
   shade,
@@ -493,7 +494,8 @@ function previewRatings(pending: NonNullable<typeof game.pending>) {
     selectionHint(row, key, pending.advice?.[0] !== "Computer suggestion");
   const legal = evaluate().rows;
   const reason = pending.advice ? "<p><b>Why this move</b> · " + pending.advice[1] + "</p>" : "";
-  const details = "<p>" + oddsText(row, key, game.rules, legal) + "</p>" + reason + rankPair(row, legal, false, key);
+  const clock = lastDrawPreview(game.s, row.a);
+  const details = (clock ? "<p>" + clock + "</p>" : "") + "<p>" + oddsText(row, key, game.rules, legal) + "</p>" + reason + rankPair(row, legal, false, key);
   return { checking, hint, details };
 }
 
@@ -933,6 +935,12 @@ function connectControls(): void {
     },
     "tactic-remember-back"() {
       if (tactics) updateTactics(leaveRememberedColour(tactics), "tactic-title");
+    },
+    "tactic-turn-count"() {
+      if (tactics) updateTactics(startTurnCount(tactics, game.players), "tactic-title");
+    },
+    "tactic-turn-count-back"() {
+      if (tactics) updateTactics(leaveTurnCount(tactics), "tactic-title");
     },
     "tactic-setup"() {
       if (tactics) updateTactics(startSetupHand(tactics), "tactic-title");
