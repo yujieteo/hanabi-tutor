@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { name, rank, suit, suits } from "./cards.js";
+import { groupedFaces, name, rank, suit, suits } from "./cards.js";
 import type { PersonalPracticeCase } from "./personal-practice.js";
 
 type Choice = number | "keep";
@@ -279,13 +279,14 @@ export function practiceView(state: PracticeState): string {
     const card = deal.cards.find((v) => v.slot === slot);
     const title = slot === "keep" ? "Keep slot 1" : "Discard slot " + slot;
     const clue = !state.committed && review?.cards.find(v => v.slot === slot)?.clue;
+    const group = card && groupedFaces(card.possibilities);
     const faces = clue
       ? "On turn " + clue.turn + ", this was the rightmost " + suits[clue.colour] +
         " match. The stack " + (clue.height ? "was at " + clue.height : "was empty") + "."
-      : card ? card.possibilities.map(name).join(" or ") : "";
+      : group ?? (card ? card.possibilities.map(name).join(" or ") : "");
     const note = introductory && first
       ? ""
-      : (card && card.possibilities.length > 1
+      : (card && !group && card.possibilities.length > 1
         ? (review ? "Could be " : "Equally likely: ")
         : "") +
         faces;
