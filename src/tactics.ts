@@ -230,7 +230,7 @@ const endgame: Extension = {
   ],
 };
 
-const lastFuse: Extension = {
+const lastFuse: Tactic = {
   title: "The last fuse",
   rule: "On the final turn, a miss with your last fuse scores zero. Compare the two moves by their average final score.",
   hands: [
@@ -254,6 +254,13 @@ const lastFuse: Extension = {
       choices: ["Play Blue 4", "Discard"], correct: 0,
       hint: "Compare the card’s known rank with the top of its stack.",
       reason: "Blue 4 is a sure play for 17. Discarding ends the game at 16.",
+    },
+    {
+      facts: "Final turn, 20 points, two fuses. Red and Green are finished. Blue is built to 3. Slot 2 is Red 1. Slot 5 is equally likely to be Green 4, Blue 2 or Blue 4.",
+      question: "Which move has the higher average final score?",
+      choices: ["Play slot 5", "Discard slot 2"], correct: 0,
+      hint: "Check which face scores, then count the points you keep on a miss.",
+      reason: "Only Blue 4 scores. Playing finishes at 21 one time in three and at 20 otherwise, averaging 20⅓. Discarding banks 20.",
     },
   ],
 };
@@ -312,7 +319,8 @@ export function initialTactics(saved?: string | null): TacticsState {
       const validMisses = Array.isArray(missed) && missed.every((id, i) =>
         Number.isInteger(id) && id >= 0 && id < tactics.length && id <= s.level &&
         (i === 0 || id > missed[i - 1]));
-      const validHand = endgameActive || fuseActive ? s.hand >= 0 && s.hand < endgame.hands.length : reviewing
+      const extension = fuseActive ? lastFuse : endgameActive ? endgame : null;
+      const validHand = extension ? s.hand >= 0 && s.hand < extension.hands.length : reviewing
         ? s.level === tactics.length && validMisses && missed.length > 0 && s.hand >= 1 && s.hand <= 3
         : s.level === tactics.length ? s.hand === 0 && s.choice === null : s.hand >= 0 && s.hand < 3;
       if (Number.isInteger(s.level) && s.level >= 0 && s.level <= tactics.length &&
@@ -362,7 +370,10 @@ export function nextTactic(state: TacticsState): TacticsState {
   const correct = isCorrect(state, skill.hands[state.hand]);
   if (state.reviewing && correct) return freshHand({ ...state, reviewing: false, missed: state.missed.slice(1) }, 0);
   if (state.hand === 0) return correct ? freshHand(state, 1) : { ...state, choice: null };
-  if (correct && state.fuseActive) return leaveEndgame({ ...state, fuseCompleted: true });
+  if (correct && state.fuseActive) {
+    if (state.hand === 2) return freshHand(state, 3);
+    return leaveEndgame({ ...state, fuseCompleted: true });
+  }
   if (correct && state.endgameActive) return leaveEndgame({ ...state, endgameCompleted: true });
   if (correct) return freshHand({ ...state, level: state.level + 1 }, 0);
   return freshHand(state, state.hand === 1 ? 2 : 1);
@@ -432,7 +443,7 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
     const correct = isCorrect(state, hand);
     const playedExample = correct && state.endgameActive && state.hand > 0
       ? '<details><summary>See a played example</summary><p>At 22 points, a Blue clue let the partner play Blue 4 and draw the last card. Red 5 and Blue 5 finished the game at 25. On the same deal, playing Red 5 first left the same bots at 24.</p></details>' : '';
-    const next = correct && state.reviewing ? 'Finish review' : correct ? (state.hand === 0 ? 'Try a new hand' :
+    const next = correct && state.reviewing ? 'Finish review' : correct ? (state.hand === 0 || (state.fuseActive && state.hand === 2) ? 'Try a new hand' :
       state.fuseActive ? 'Finish last fuse' : state.endgameActive ? 'Finish endgame' : state.level === tactics.length - 1 ? 'Finish tactics' : 'Next tactic') :
       state.hand === 0 ? 'Try again' : 'Try another hand';
     feedback = '<div class="practice-result"><h3 id="tactic-feedback" tabindex="-1">' +

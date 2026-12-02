@@ -370,7 +370,23 @@ test("a spare fuse reverses the choice and a missed check transfers to a sure la
   assert.match(tacticsView(state), /16 points, one fuse/);
   const certain = resume(chooseTactic(state, option(state, "Play Blue 4")));
   assert.match(tacticsView(certain), /sure play for 17/);
-  const done = resume(nextTactic(certain));
+  assert.equal(certain.fuseCompleted, false);
+  assert.doesNotMatch(tacticsView(certain), /Finish last fuse/);
+  const transfer = resume(nextTactic(certain));
+  assert.equal(transfer.hand, 3);
+  assert.equal(transfer.fuseActive, true);
+  assert.equal(transfer.fuseCompleted, false);
+  assert.doesNotMatch(tacticsView(transfer), /id="tactic-feedback"/);
+  const missedTransfer = resume(chooseTactic(transfer, option(transfer, "Discard slot 2")));
+  assert.equal(missedTransfer.fuseCompleted, false);
+  assert.match(tacticsView(missedTransfer), /Look again/);
+  const retry = resume(nextTactic(missedTransfer));
+  assert.equal(retry.hand, 1);
+  assert.equal(retry.fuseCompleted, false);
+  const solvedTransfer = resume(chooseTactic(transfer, option(transfer, "Play slot 5")));
+  assert.match(tacticsView(solvedTransfer), /averaging 20⅓/);
+  assert.match(tacticsView(solvedTransfer), /Discarding banks 20/);
+  const done = resume(nextTactic(solvedTransfer));
   assert.equal(done.fuseActive, false);
   assert.equal(done.fuseCompleted, true);
   assert.equal(done.endgameCompleted, true);
@@ -402,4 +418,46 @@ test("last-fuse lesson averages the final scores of the two equally likely hidde
   const certain = { ...board, t: [3, 3, 3, 3, 4], h: [[6, 5, 18, 0, 15], board.h[1]] };
   assert.equal(score(next(certain, ["discard", 0])), 16);
   assert.equal(score(next(certain, ["play", 2])), 17);
+});
+
+test("restoring an answered scaffold still requires a fresh spare-fuse check", (t) => {
+  t.mock.method(Math, "random", () => 0.75);
+  for (const flipped of [false, true]) {
+    const saved = { level: 5, hand: 2, choice: Number(flipped), flipped, missed: [], reviewing: false,
+      endgameActive: false, endgameCompleted: true, fuseActive: true, fuseCompleted: false };
+    const scaffold = initialTactics(JSON.stringify(saved));
+    assert.match(tacticsView(scaffold), /sure play for 17/);
+    const check = nextTactic(scaffold);
+    assert.equal(check.fuseActive, true);
+    assert.equal(check.fuseCompleted, false);
+    assert.equal(check.choice, null);
+    assert.equal(check.hand, 3);
+    assert.deepEqual(initialTactics(JSON.stringify({ ...saved, hand: 4 })), initialTactics());
+    assert.deepEqual(initialTactics(JSON.stringify({ ...saved, hand: 3, fuseActive: false, endgameActive: true })), initialTactics());
+  }
+});
+
+test("deal 42070029 gives one scoring slot-five identity in three with a spare fuse", async () => {
+  await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
+  // Turn 70. With the deck empty and the first two slots identified, there is
+  // one physical copy of each remaining face for the three indistinguishable slots.
+  const remaining = [13, 16, 18]; // Green 4, Blue 2, Blue 4.
+  const payoffs = new Map(remaining.map(card => [card, []]));
+  for (const third of remaining) {
+    for (const fourth of remaining.filter(card => card !== third)) {
+      const fifth = remaining.find(card => card !== third && card !== fourth);
+      const board = { p: 1, h: [[8, 19, 5, 7], [9, 0, third, fourth, fifth]], d: [],
+        t: [5, 2, 5, 3, 5], k: 3, f: 2, last: 1 };
+      assert.equal(score(board), 20);
+      assert.equal(score(next(board, ["discard", 1])), 20);
+      const play = next(board, ["play", 4]);
+      assert.equal(over(play), true);
+      payoffs.get(fifth).push(score(play));
+    }
+  }
+  assert.deepEqual(payoffs.get(13), [20, 20]);
+  assert.deepEqual(payoffs.get(16), [20, 20]);
+  assert.deepEqual(payoffs.get(18), [21, 21]);
+  const scores = [...payoffs.values()].flat();
+  assert.equal(scores.reduce((a, b) => a + b) / scores.length, 61 / 3);
 });
