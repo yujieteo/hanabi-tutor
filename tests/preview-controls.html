@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en"><meta charset="utf-8"><title>Move preview controls</title>
+<output>Checking…</output>
+<iframe src="../dist/" title="Tutor"></iframe>
+<script type="module">
+const frame = document.querySelector("iframe");
+const result = document.querySelector("output");
+const pause = () => new Promise(resolve => setTimeout(resolve, 25));
+async function until(read) {
+  for (let i = 0; i < 400; i++) {
+    const value = read();
+    if (value) return value;
+    await pause();
+  }
+  throw Error("Timed out waiting for the game.");
+}
+try {
+  const doc = await until(() => frame.contentDocument?.querySelector("#hand-0-slot-0")?.ownerDocument);
+  const win = frame.contentWindow;
+  let deliver;
+  // Hold the real worker result until the player is interacting with the preview.
+  win.Worker = class extends win.Worker {
+    set onmessage(handler) {
+      super.onmessage = event => { deliver = () => handler.call(this, event); };
+    }
+  };
+  doc.querySelector("#hand-0-slot-0").click();
+  doc.querySelector("[data-click=play-card]").click();
+  await until(() => deliver);
+  const odds = doc.querySelector(".move-odds");
+  odds.open = true;
+  const confirm = doc.querySelector("[data-click=confirm-move]");
+  const back = doc.querySelector("[data-click=cancel-preview]");
+  back.focus();
+  deliver();
+  if (!confirm.isConnected || !back.isConnected || doc.activeElement !== back ||
+      !odds.isConnected || !odds.open) throw Error("The comparison interrupted the preview.");
+  back.click();
+  if (doc.querySelector("#coaching")) throw Error("Go back did not dismiss the preview.");
+  result.textContent = "Passed";
+} catch (error) { result.textContent = error.message; throw error; }
+</script></html>

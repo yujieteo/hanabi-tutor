@@ -126,15 +126,15 @@ function stopRatings(): void {
 function requestRatings(
   rows: RatingRow[],
   context: Snapshot,
-  onReady: () => void = render,
+  onReady: () => void = refreshRatingsView,
 ): void {
   if (rows[0].literalRated) {
-    if (onReady !== render) {
+    if (onReady !== refreshRatingsView) {
       onReady();
     }
     return;
   }
-  if (activeRows === rows && onReady === render) {
+  if (activeRows === rows && onReady === refreshRatingsView) {
     return;
   }
   stopRatings();
@@ -381,7 +381,7 @@ function loadHistoryOdds(entry: LogEntry): void {
     if (historyWorker !== current) return;
     data.forEach((row, i) => Object.assign(entry.rows[i], row));
     stopHistoryRatings();
-    render();
+    if (!game.pending) render();
   };
   current.onerror = () => {
     if (historyWorker !== current) return;
@@ -389,7 +389,7 @@ function loadHistoryOdds(entry: LogEntry): void {
       row.error = true;
     });
     stopHistoryRatings();
-    render();
+    if (!game.pending) render();
   };
   current.postMessage(entry.context);
 }
@@ -481,18 +481,32 @@ function awaitingDiscardComparison(row: RatingRow): boolean {
   return row.a[0] === "discard" && !row[`${key}Rated`] && !row.error &&
     (row[`${key}CopyRisk`] > 0 || row[`${key}CheckTempo`] === true);
 }
+function previewRatings(pending: NonNullable<typeof game.pending>) {
+  const row = pending.row, key = game.useSignal ? "focus" : "literal";
+  const checking = awaitingDiscardComparison(row);
+  const hint = checking ? (row[`${key}CopyRisk`] > 0 ? "Checking safer moves…" : "Comparing moves…") :
+    row.error && row.a[0] === "discard" ? "Move comparison unavailable. You can still confirm." :
+    selectionHint(row, key, pending.advice?.[0] !== "Computer suggestion");
+  const legal = evaluate().rows;
+  const reason = pending.advice ? "<p><b>Why this move</b> · " + pending.advice[1] + "</p>" : "";
+  const details = "<p>" + oddsText(row, key, game.rules, legal) + "</p>" + reason + rankPair(row, legal, false, key);
+  return { checking, hint, details };
+}
+
+function refreshRatingsView(): void {
+  if (!game.pending) { render(); return; }
+  const panel = document.getElementById("coaching");
+  if (!panel) return;
+  const rating = previewRatings(game.pending);
+  const hint = panel.querySelector<HTMLElement>(".move-hint")!;
+  hint.textContent = rating.hint;
+  hint.hidden = !rating.hint;
+  panel.querySelector<HTMLButtonElement>('[data-click="confirm-move"]')!.disabled = rating.checking;
+  panel.querySelector(".move-odds-body")!.innerHTML = rating.details;
+}
 function preview(b: GameState): string {
   if (game.pending) {
-    const row = game.pending.row, key = game.useSignal ? "focus" : "literal";
-    const hint = selectionHint(row, key, game.pending.advice?.[0] !== "Computer suggestion");
-    const checkingDiscard = awaitingDiscardComparison(row);
-    const status = checkingDiscard ? (row[`${key}CopyRisk`] > 0 ? "Checking safer moves…" : "Comparing moves…") :
-      row.error && row.a[0] === "discard" ? "Move comparison unavailable. You can still confirm." : hint;
-    const legal = evaluate().rows;
-    const odds = oddsText(row, key, game.rules, legal);
-    const why = game.pending.advice
-      ? "<p><b>Why this move</b> · " + game.pending.advice[1] + "</p>"
-      : "";
+    const rating = previewRatings(game.pending);
     const selected = game.pending.a;
     const recipient = selected.length === 3 ? selected[2] : null;
     const matched = recipient === null
@@ -508,12 +522,10 @@ function preview(b: GameState): string {
         ? "<small>Touches " + (matched.includes(",") ? "slots " : "slot ") +
           matched + "</small>"
         : "") +
-      (status ? '<p class="move-hint" role="status">' + status + "</p>" : "") +
-      '<div class="buttons move-preview-actions"><button class="btn primary" data-click="confirm-move"' + (checkingDiscard ? " disabled" : "") + '>Confirm move</button><button class="btn" data-click="cancel-preview">Go back</button></div>' +
-      '<details class="move-odds"><summary>Odds and rankings</summary><p>' +
-      odds + "</p>" + why +
-      rankPair(row, legal, false, key) +
-      "</details></section>";
+      '<p class="move-hint" role="status"' + (rating.hint ? "" : " hidden") + ">" + rating.hint + "</p>" +
+      '<div class="buttons move-preview-actions"><button class="btn primary" data-click="confirm-move"' + (rating.checking ? " disabled" : "") + '>Confirm move</button><button class="btn" data-click="cancel-preview">Go back</button></div>' +
+      '<details class="move-odds"><summary>Odds and rankings</summary><div class="move-odds-body">' +
+      rating.details + "</div></details></section>";
   }
   return "";
 }
@@ -994,7 +1006,7 @@ function connectControls(): void {
           // Start while the player chooses an action. Refresh only an open preview
           // so completing the comparison leaves the card menu's focus intact.
           requestRatings(rows, snapshot(), () => {
-            if (game.pending) render();
+            if (game.pending) refreshRatingsView();
           });
         }
       }
