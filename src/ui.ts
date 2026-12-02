@@ -92,10 +92,16 @@ function advance() {
     advance();
   });
 }
-function setReview(i: number) {
+let explicitReviewIndex: number | null = null;
+function setReview(i: number, fromSelector = false) {
+  explicitReviewIndex = i;
   game.review = i;
   render();
-  document.getElementById("decision")?.focus();
+  if (fromSelector) {
+    document.querySelector<HTMLSelectElement>('[data-change="review-turn"]')?.focus();
+  } else {
+    document.getElementById("decision")?.focus();
+  }
 }
 function turn(a: Move, advice: Advice | null = null) {
   selectedCard = null;
@@ -212,6 +218,7 @@ function propose(a: Move, advice: Advice | null = null): void {
   document.getElementById("coaching")?.focus();
 }
 function finish() {
+  explicitReviewIndex = null;
   stopRatings();
   selectedCard = null;
   game.pending = null;
@@ -532,7 +539,10 @@ function showPractice(focusId: string): void {
 function openPractice(): void {
   if (practice || game.autoPicking || game.curtain && !game.ended) return;
   const exercise = game.ended
-    ? initialReviewPractice(game.logSeat < game.humanCount ? createPersonalPractice(game.log, game.logSeat) : null)
+    ? initialReviewPractice(
+      game.logSeat < game.humanCount ? createPersonalPractice(game.log, game.logSeat, explicitReviewIndex) : null,
+      explicitReviewIndex,
+    )
     : initialPractice(nextPracticeRound);
   const root = tableRoot(), table = document.createElement("div");
   table.id = "paused-table";
@@ -800,6 +810,7 @@ function selectElement(id: string): HTMLSelectElement {
   return element;
 }
 function newGame(): void {
+  explicitReviewIndex = null;
   stopHistoryRatings();
   selectedCard = null;
   previewOrigin = "";
@@ -902,6 +913,7 @@ function connectControls(): void {
     "finish": finish,
     "highlight-player"(el) {
       if (el instanceof HTMLSelectElement) {
+        explicitReviewIndex = null;
         game.logSeat = Number(el.value);
         render();
       }
@@ -933,8 +945,7 @@ function connectControls(): void {
     },
     "review-turn"(el) {
       if (el instanceof HTMLSelectElement) {
-        game.review = Number(el.value);
-        render();
+        setReview(Number(el.value), true);
       }
     },
     "score-move"() {

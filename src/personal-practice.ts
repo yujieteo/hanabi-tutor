@@ -38,10 +38,18 @@ function explain(id: number, loss: number, remaining: number[], tops: number[], 
 
 // The caller selects the reviewing human's seat. Only pre-turn public evidence
 // enters this exercise, including the other hands visible to that seat.
-export function createPersonalPractice(log: readonly LogEntry[], seat: number): PersonalPracticeCase | null {
+export function createPersonalPractice(
+  log: readonly LogEntry[], seat: number, selectedIndex: number | null = null,
+): PersonalPracticeCase | null {
   let best: PersonalPracticeCase | null = null;
   let shortest = Infinity;
-  for (const [index, entry] of log.entries()) {
+  const indices = [...log.keys()];
+  if (selectedIndex !== null && log[selectedIndex]) {
+    indices.splice(selectedIndex, 1);
+    indices.unshift(selectedIndex);
+  }
+  for (const index of indices) {
+    const entry = log[index];
     const { s, discards, literalPossible, rules, lastSignal, relayTail, players } = entry.context;
     if (s.p !== seat || s.k >= 8 || lastSignal !== null || relayTail >= 0 || rules.coded) continue;
     const remaining = discards.map((gone, id) =>
@@ -80,6 +88,8 @@ export function createPersonalPractice(log: readonly LogEntry[], seat: number): 
         if (shortest === 2) return best;
       }
     }
+    // Prefer a comparison from the selected turn even when a later hand is simpler.
+    if (index === selectedIndex && best) return best;
   }
   return best;
 }

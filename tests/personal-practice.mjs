@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { act, chooseBot, game, initEngine, over, seatGuidelines, start } from "../dist/core.js";
 import { createPersonalPractice } from "../dist/personal-practice.js";
 
+import { initialReviewPractice, practiceView } from "../dist/transfer.js";
+
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
 
 const original = Math.random;
@@ -74,4 +76,25 @@ test("turns without a legal two-card comparison leave the prepared exercise avai
     change(row.context);
     assert.equal(createPersonalPractice([row], 0), null);
   }
+});
+
+test("manual replay uses the selected human's public evidence and original turn number", () => {
+  const ordinary = createPersonalPractice(log, 0);
+  assert.equal(ordinary.turn, 69);
+  const selected = createPersonalPractice(log, 0, 28);
+  assert.deepEqual(selected, { ...createPersonalPractice([witness], 0), turn: 29 });
+  assert.equal(selected.cards[1].risk, .25);
+  assert.equal(createPersonalPractice(log, 1, 47).turn, 48);
+  assert.deepEqual(createPersonalPractice(log, 1, 28), createPersonalPractice(log, 1));
+  assert.deepEqual(createPersonalPractice(log, 0, 0), ordinary);
+  assert.equal(createPersonalPractice([witness], 1, 0), null);
+});
+
+test("review practice names the source of an eligible, alternate or sample hand", () => {
+  const heading = (seat, index) => practiceView(initialReviewPractice(createPersonalPractice(log, seat, index), index))
+    .match(/id="practice-title"[^>]*>([^<]+)/)[1];
+  assert.equal(heading(0, null), "Your game · Turn 69");
+  assert.equal(heading(0, 28), "Your game · Turn 29");
+  assert.equal(heading(1, 28), "Another turn from your game · Turn 46");
+  assert.equal(heading(2, 28), "Sample hand");
 });

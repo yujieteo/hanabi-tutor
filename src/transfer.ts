@@ -81,7 +81,7 @@ export const matchedFiveCases: readonly PracticeCase[] = [
 export type PracticeRound = 0 | 1;
 const practiceRounds = [practiceCases, matchedFiveCases] as const;
 
-type ReviewHand = PersonalPracticeCase & { fromGame: boolean };
+type ReviewHand = PersonalPracticeCase & { source: "game" | "alternative" | "sample" };
 export interface PracticeState {
   reviewHand?: ReviewHand;
   round: PracticeRound;
@@ -105,11 +105,12 @@ export function initialPractice(round: PracticeRound = 0): PracticeState {
 }
 export function initialReviewPractice(
   personal: PersonalPracticeCase | null,
+  selectedIndex: number | null = null,
 ): PracticeState {
   if (personal) {
     return {
       ...initialPractice(),
-      reviewHand: { ...personal, fromGame: true },
+      reviewHand: { ...personal, source: selectedIndex !== null && personal.turn !== selectedIndex + 1 ? "alternative" : "game" },
     };
   }
   const sample = practiceCases[1];
@@ -117,7 +118,7 @@ export function initialReviewPractice(
     ...initialPractice(),
     reviewHand: {
       ...sample,
-      fromGame: false,
+      source: "sample",
       players: 3,
       clues: 0,
       cards: sample.cards.map((card) => ({
@@ -307,9 +308,11 @@ export function practiceView(state: PracticeState): string {
         : "<p>" + state.correctCount + " of 2 safe choices.</p>") +
       "</div>";
   }
-  const heading = review
-    ? (review.fromGame ? "Your game · Turn " + review.turn : "Sample hand")
-    : "Try a discard · " + (state.index + 1) + " of 2";
+  let heading = "Try a discard · " + (state.index + 1) + " of 2";
+  if (review) {
+    heading = review.source === "sample" ? "Sample hand" :
+      (review.source === "alternative" ? "Another turn from your game" : "Your game") + " · Turn " + review.turn;
+  }
   const subtitle = review
     ? review.players + " players · " + review.clues +
       (review.clues === 1 ? " clue token" : " clue tokens")
