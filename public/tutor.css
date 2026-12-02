@@ -118,6 +118,7 @@ footer a, .move-help a { display: inline-flex; align-items: center; min-height: 
 }
 :where(#your-move, #card-actions-title, #coaching, #your-move-title, .card-first-hands button.slot) { scroll-margin-block: 1rem; }
 .turn-bar { display: flex; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; flex-wrap: wrap; }
+.turn-bar h2 { font-size: 1em; font-weight: 550; }
 .move-picker, #coaching { max-width: 48rem; }
 .card-first-hands button.slot {
   min-width: 44px;

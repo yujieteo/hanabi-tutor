@@ -44,6 +44,7 @@ export interface Distribution {
   sample(random: () => number): { hand: number[]; deck: number[] };
 }
 type Metric<S extends string, T> = { [K in `${RatingKey}${S}`]: T };
+interface MoveEvidence { alternative: Move; gap: number; margin: number }
 export type RatingRow =
   & {
     a: Move;
@@ -71,7 +72,8 @@ export type RatingRow =
     number
   >
   & Metric<"CopyRisk" | "CopyLoss", number>
-  & Partial<Metric<"DiscardEvidence", { alternative: Move; gap: number; margin: number }>>
+  & Partial<Metric<"CheckTempo", boolean>>
+  & Partial<Metric<"DiscardEvidence" | "TempoEvidence", MoveEvidence>>
   & Partial<Metric<"LegalMax", number>>
   & Metric<"Rank" | "DealRank", number | null>
   & Metric<"Rated" | "Exact" | "Close" | "LegalBest", boolean>
