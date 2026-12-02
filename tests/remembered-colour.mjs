@@ -7,6 +7,8 @@ import {
   memoryAdvice, over, rank, rememberedColour, score, seatGuidelines, simulate, snapshot, start,
 } from "../dist/core.js";
 
+import { initialReviewPractice, practiceView, commitPractice, choosePracticeCard } from "../dist/transfer.js";
+
 import { createPersonalPractice } from "../dist/personal-practice.js";
 
 import { compareMoves, rankPair, reviewLessons } from "../dist/review.js";
@@ -190,4 +192,24 @@ test("discard review ranks compare truthful moves, while the literal lens keeps 
     assert.ok(reviewLessons(entry, discard, key).includes(place));
     assert.equal(compareMoves(entry, key).split("<tr><td>").length - 1, pool.length);
   }
+});
+
+test("replay asks for the rank promised on turn 24 before revealing the spent card", () => {
+  game.players = game.humanCount = 5;
+  game.rules = { ...seatGuidelines(5, "human"), rememberColour: true };
+  game.useSignal = true;
+  const random = Math.random;
+  let seed = 8;
+  try {
+    Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+    start();
+  } finally { Math.random = random; }
+  for (let i = 0; i < 28; i++) act(chooseBot());
+  const hand = createPersonalPractice(game.log, 2, 27);
+  assert.equal(hand.safeSlot, 4);
+  assert.deepEqual(hand.cards[1].clue, { turn: 24, colour: 4, height: 0 });
+  const exercise = initialReviewPractice(hand, 27);
+  assert.match(practiceView(exercise), /turn 24, this was the rightmost White match/);
+  assert.doesNotMatch(practiceView(exercise), /White 1/);
+  assert.match(practiceView(commitPractice(choosePracticeCard(exercise, 4))), /White 1 is already on its stack/);
 });
