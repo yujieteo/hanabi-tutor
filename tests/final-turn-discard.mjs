@@ -253,3 +253,80 @@ test("literal replay compares the same legal moves regardless of action or table
     }
   }
 });
+
+// Seed 22 includes an early play signal and, later, two equally likely threes.
+// Two actual misplays spent the first two fuses before either decision.
+const oneFuseActions = [
+  ["rank",1,1],["play",0],["rank",1,1],["play",1],["rank",5,1],["play",0],
+  ["color",2,1],["play",2],["rank",3,1],["color",2,0],["play",0],["rank",5,0],
+  ["discard",4],["discard",1],["rank",5,1],["discard",1],["color",1,1],["play",4],
+  ["discard",0],["color",1,0],["play",2],["color",2,0],["play",4],["rank",4,0],
+  ["play",2],["discard",1],["rank",4,1],["discard",1],["discard",3],["color",1,0],
+  ["play",4],["discard",4],["play",0],["play",0],["color",3,1],["play",4],
+  ["color",0,1],["play",4],["discard",2],["color",4,0],["play",3],["discard",1],
+  ["color",4,1],["play",3],["discard",1],["rank",3,0],
+];
+
+function oneFuseTurn(turn, t) {
+  let seed = 22;
+  t.mock.method(Math, "random", () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  game.players = 2;
+  game.strategyMode = "human";
+  game.rules = seatGuidelines(2, "human");
+  game.useSignal = true;
+  start();
+  for (const a of oneFuseActions.slice(0, turn - 1)) act(a);
+  assert.equal(game.s.p, 0);
+  assert.equal(game.s.f, 1);
+  assert.equal(game.s.last, -1);
+}
+
+test("midgame fuse hints and odds use the selected clue agreement before the player commits", t => {
+  oneFuseTurn(11, t);
+  assert.equal(score(game.s), 2);
+  const { rows } = evaluate();
+  const signalled = rows.find(r => r.a.join() === "play,0");
+  const other = rows.find(r => r.a.join() === "play,1");
+  assert.equal(signalled.playOdds, 2 / 9);
+  assert.equal(signalled.signalPlayOdds, 1);
+  for (const humanRule of [false, true]) {
+    assert.doesNotMatch(selectionHint(signalled, "focus", humanRule), /end.*at zero/);
+    assert.equal(selectionHint(signalled, "literal", humanRule), "77.8% chance to miss. A miss ends the game at zero.");
+    assert.match(selectionHint(other, "focus", humanRule), /65\.6% chance to miss.*Another slot is certain to score/);
+    assert.doesNotMatch(selectionHint(other, "literal", humanRule), /certain to score/);
+  }
+  const originalState = structuredClone(game.s);
+  game.s.f = 2;
+  assert.doesNotMatch(oddsText(signalled, "focus", game.rules, rows, originalState), /ends the game at zero/);
+  assert.match(oddsText(signalled, "literal", game.rules, rows, originalState), /77\.8% chance this play ends the game at zero/);
+  assert.doesNotMatch(oddsText(signalled, "literal", game.rules, rows, game.s), /ends the game at zero/);
+  assert.doesNotMatch(selectionHint(signalled, "literal"), /ends the game at zero/);
+});
+
+test("swapping a legal hidden face preserves one-fuse warnings for a coin flip, a miss and a sure play", t => {
+  oneFuseTurn(47, t);
+  assert.equal(score(game.s), 14);
+  assert.equal(game.s.d.length, 13);
+  const warnings = () => {
+    const { rows, own } = evaluate();
+    const play = slot => rows.find(row => row.a.join() === "play," + slot);
+    assert.equal(own[3][17], .5); // Blue 3.
+    assert.equal(own[3][22], .5); // White 3.
+    assert.deepEqual([play(3).playOdds, play(0).playOdds, play(1).playOdds], [.5, 0, 1]);
+    return ["focus", "literal"].map(lens => {
+      assert.equal(selectionHint(play(3), lens), "50% chance to miss. A miss ends the game at zero. Another slot is certain to score.");
+      assert.equal(selectionHint(play(0), lens), "This play will miss and end the game at zero. Another slot is certain to score.");
+      assert.doesNotMatch(selectionHint(play(1), lens), /ends? the game at zero/);
+      assert.match(oddsText(play(0), lens), /100% chance this play ends the game at zero/);
+      assert.doesNotMatch(oddsText(play(1), lens), /ends the game at zero/);
+      return oddsText(play(3), lens);
+    });
+  };
+  const before = warnings();
+  const deckSlot = game.s.d.indexOf(17);
+  assert.ok(deckSlot >= 0);
+  assert.equal(game.s.h[0][3], 22);
+  [game.s.d[deckSlot], game.s.h[0][3]] = [game.s.h[0][3], game.s.d[deckSlot]];
+  game.cached = null;
+  assert.deepEqual(warnings(), before);
+});
