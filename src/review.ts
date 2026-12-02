@@ -470,6 +470,9 @@ export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = tru
     const preferred = evaluate().rows.find(other => other.a.join() === humanMove?.join());
     if (preferred?.focusRated && !row.focusRestriction && row.focus >= preferred.focus) return "";
   }
+  if (finalPlan === "finishFives" && action === "play" && playOdds !== undefined && playOdds >= 1 - 1e-10) {
+    return "Your five can wait. Could a clue set up both remaining points?";
+  }
   if (finalPlan === "lastDraw" && (action === "play" || action === "discard")) {
     return "One card is left to draw. Could you set up your partner and keep your own play for later?";
   }
@@ -482,6 +485,7 @@ export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = tru
         ? "This is the last turn. Could a spare fuse give the team another point?"
         : "This is the last turn. Compare the chance of gaining a point with the risk of losing the current score.";
     }
+    if (finalPlan === "finishFives") return "Could a clue set up both remaining points?";
     if (finalPlan) {
       return finalPlan === "shot"
         ? "Two turns remain with three fuses. Could you take a scoring chance before passing?"
@@ -636,6 +640,9 @@ export function oddsText(
           : " No safer move under this policy had a clear scoring advantage.";
       }
     }
+  }
+  if (row.a[0] === "rank" && row.a[1] === 5 && key === "focus" && rules.fives && !rules.coded && state.last !== 1) {
+    text += " Your table protects a clued five until you know it can score. A five blocked by a missing rank can go.";
   }
   const perfect = row[`${key}Perfect`];
   if (row[`${key}Rated`] && Number.isFinite(perfect) && (key === "literal" || row.focusRank !== null)) {
