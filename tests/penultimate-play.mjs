@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { act, chooseBot, evaluate, game, initEngine, memoryAdvice, score, seatGuidelines, start } from "../dist/core.js";
 
-import { selectionHint, whatToLearn } from "../dist/review.js";
+import { recommendedTactic, selectionHint, whatToLearn } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
 
@@ -84,6 +84,28 @@ function replaySurePlay(slot, swap = false) {
   act(chooseBot());
   return { chosen, entry };
 }
+
+test("a stronger sure play recommends the matching lesson in either lens", () => {
+  for (const slot of [0, 1, 3]) {
+    const { chosen, entry } = replaySurePlay(slot);
+    for (const lens of ["focus", "literal"]) {
+      assert.equal(recommendedTactic(entry, chosen, lens), slot === 0 ? 0 : null);
+      if (slot !== 0) continue;
+      const withoutWitness = entry.rows.filter(candidate => candidate.a[0] !== "play" || candidate === chosen);
+      assert.equal(recommendedTactic({ ...entry, rows: withoutWitness }, chosen, lens), null);
+      const tied = { ...chosen, [lens]: 17 };
+      assert.equal(recommendedTactic(entry, tied, lens), null);
+      const unrated = { ...chosen, [lens + "Rated"]: false };
+      assert.equal(recommendedTactic(entry, unrated, lens), null);
+      const overlap = { ...chosen, [lens + "Exact"]: false, [lens + "Close"]: true };
+      assert.equal(recommendedTactic(entry, overlap, lens), null);
+      const restricted = entry.rows.map(other => other.a[0] === "play" && other.a[1] !== 0
+        ? { ...other, focusRestriction: "Excluded by the table agreement." } : other);
+      assert.equal(recommendedTactic({ ...entry, rows: restricted }, chosen, lens),
+        lens === "focus" ? null : 0);
+    }
+  }
+});
 
 test("replay compares final teammate chances from the original seat's evidence", () => {
   for (const slot of [1, 3]) {

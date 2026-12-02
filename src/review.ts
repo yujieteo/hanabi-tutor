@@ -228,6 +228,36 @@ export function compareMoves(e: LogEntry, key: RatingKey): string {
       "</td></tr>"
     ).join("") + "</table></details>";
 }
+export function recommendedTactic(e: LogEntry, r: RatingRow, key: RatingKey): 0 | 2 | 4 | null {
+  if (!r[`${key}Rated`] || r.error || r.a.join() !== e.a.join()) return null;
+  const epsilon = 1e-9;
+  const eligible = (row: RatingRow) => row[`${key}Rated`] && !row.error &&
+    (key === "literal" || !row.focusRestriction);
+  if (r.a[0] === "play") {
+    const odds = publicPlayOdds(r, key);
+    if (odds === undefined || odds >= 1 - epsilon) return null;
+    const leader = e.rows.find(other => other[`${key}Rank`] === 1);
+    const sureWinner = e.rows.some(other => {
+      if (other.a[0] !== "play" || !eligible(other) ||
+          (publicPlayOdds(other, key) ?? 0) < 1 - epsilon) return false;
+      const gap = other[key] - r[key];
+      // The sampled confidence interval is only available for the policy leader.
+      return gap > epsilon && (r[`${key}Exact`] ||
+        (other === leader && !r[`${key}Close`] && Math.abs(gap - r[`${key}Gap`]) <= epsilon));
+    });
+    return sureWinner ? 0 : null;
+  }
+  if (r.a[0] !== "discard" || e.s.last === 1) return null;
+  const risk = r[`${key}CopyRisk`], loss = r[`${key}CopyLoss`];
+  const evidence = r[`${key}DiscardEvidence`];
+  if (!(risk > epsilon && loss > epsilon && evidence && evidence.gap > evidence.margin + epsilon)) return null;
+  const witness = e.rows.find(other => other.a.join() === evidence.alternative.join());
+  if (!witness || !eligible(witness) || !(witness[key] > r[key] + epsilon)) return null;
+  const riskSaved = risk - witness[`${key}CopyRisk`], lossSaved = loss - witness[`${key}CopyLoss`];
+  if (!(riskSaved >= -epsilon && lossSaved >= -epsilon && Math.max(riskSaved, lossSaved) > epsilon)) return null;
+  return risk >= 1 - epsilon ? 2 : 4;
+}
+
 export function reviewLessons(e: LogEntry, r: RatingRow, key: RatingKey) {
   if (!r[`${key}Rated`]) {
     return "";
@@ -243,6 +273,10 @@ export function reviewLessons(e: LogEntry, r: RatingRow, key: RatingKey) {
   const wholePool = usesLegalRanks(key, e.a, e.context.rules.human);
   const legal = legalRows(e.rows, key);
   const places = wholePool ? legalPlaces(legal, key) : null;
+  const skill = recommendedTactic(e, r, key);
+  const practiceLabels = { 0: "Practise a sure play", 2: "Practise protecting the last copy", 4: "Practise weighing a discard" };
+  const practice = skill === null ? "" : '<button class="btn" id="review-tactic" data-click="review-tactic" data-skill="' +
+    skill + '">' + practiceLabels[skill] + '</button>';
   return (wholePool ? "" : finalTurnGap(r, key)) + '<div class="leaders">' +
     entries.map(({ title, metric, rankKey }) => {
       const allLegal = places && metric === key;
@@ -266,7 +300,7 @@ export function reviewLessons(e: LogEntry, r: RatingRow, key: RatingKey) {
             "</ul></details>"
           : "") + "</section>";
     }).join("") + "</div><h3>What to learn</h3><p>" +
-    whatToLearn(e, r, key) + "</p>";
+    whatToLearn(e, r, key) + "</p>" + practice;
 }
 export function drawBudget(b: GameState, gone: number[]) {
   const left = gone.map((n, c) =>

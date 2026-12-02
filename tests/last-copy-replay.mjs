@@ -5,7 +5,7 @@ import { test } from "node:test";
 import {
   act, evaluate, game, initEngine, moves, name, seatGuidelines, start,
 } from "../dist/core.js";
-import { scoreBreakdown, selectionHint } from "../dist/review.js";
+import { recommendedTactic, scoreBreakdown, selectionHint } from "../dist/review.js";
 
 const fixture = JSON.parse(await readFile(new URL("./last-copy-deals.json", import.meta.url), "utf8"));
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
@@ -69,6 +69,21 @@ for (const position of fixture.positions) {
     assert.equal(name(game.s.h[game.s.p][slot]), position.actualCard);
     const ceiling = decision.stock.ceiling;
     act(position.move);
+    const entry = game.log.at(-1);
+    for (const [lens, hint] of Object.entries(position.expectedHints)) {
+      const skill = hint === null ? null : position.turn === 49 ? 4 : 2;
+      assert.equal(recommendedTactic(entry, selected, lens), skill);
+      if (skill === null) continue;
+      const evidence = selected[lens + "DiscardEvidence"];
+      for (const change of [
+        { error: true }, { [lens + "Rated"]: false }, { [lens + "DiscardEvidence"]: undefined },
+        { [lens + "DiscardEvidence"]: { ...evidence, gap: evidence.margin } },
+      ]) {
+        const unsupported = { ...selected, ...change };
+        assert.equal(recommendedTactic(entry, unsupported, lens), null);
+      }
+      assert.equal(recommendedTactic({ ...entry, s: { ...entry.s, last: 1 } }, selected, lens), null);
+    }
     assert.equal(ceiling - evaluate().stock.ceiling, position.pointsLost);
     // Earlier moves were never rated in this replay. Only a supported
     // pre-move comparison can make this discard the featured review lesson.
