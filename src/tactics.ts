@@ -12,10 +12,10 @@ interface Hand {
 interface Tactic {
   title: string;
   rule: string;
-  hands: [Hand, Hand, Hand];
+  hands: [Hand, Hand, Hand, Hand];
 }
 
-// Each skill has a guided example and two independent checks. A missed check
+// Each skill has a guided example, two course checks, and a later review. A missed check
 // changes the position, so remembering the button from the hint cannot pass it.
 const tactics: Tactic[] = [
   {
@@ -42,6 +42,13 @@ const tactics: Tactic[] = [
         choices: ["A 4 that could be Red or White", "Blue 3"], correct: 0,
         hint: "A card can be playable even while its colour is unknown.",
         reason: "Both possible colours need a 4. Blue still needs a 2.",
+      },
+      {
+        facts: "Blue is built to 1. Yellow is empty. White is built to 3.",
+        question: "Which card plays on every possible face?",
+        choices: ["Blue 2 or Yellow 1", "White 3 or White 4"], correct: 0,
+        hint: "Compare each possible face with its own stack.",
+        reason: "Blue needs a 2 and Yellow needs a 1. Either face plays.",
       },
     ],
   },
@@ -70,6 +77,13 @@ const tactics: Tactic[] = [
         hint: "Compare the known rank with both possible stacks.",
         reason: "Both stacks have scored their 2. Blue can still score its only 5.",
       },
+      {
+        facts: "No clues remain. White is built to 4. Green is built to 3 and its only surviving 4 is still in play.",
+        question: "Which unknown card can you spend for a clue?",
+        choices: ["Green 3 or Green 4", "White 1 or White 4"], correct: 1,
+        hint: "One card could still be an unbuilt last copy.",
+        reason: "Both white ranks have scored. Discarding the green card could lose its last 4.",
+      },
     ],
   },
   {
@@ -96,6 +110,13 @@ const tactics: Tactic[] = [
         choices: ["Green 4", "White 4"], correct: 0,
         hint: "A surviving 3 keeps the path to a 4 open.",
         reason: "Green has no route to its 4. White can still reach its last 4.",
+      },
+      {
+        facts: "Red and Blue are built to 3. You hold one 4 of each colour. Your teammate holds the other Red 4. The other Blue 4 was discarded.",
+        question: "Which 4 can you discard safely?",
+        choices: ["Blue 4", "Red 4"], correct: 1,
+        hint: "Count the copy in your teammate’s hand.",
+        reason: "Your teammate still holds a Red 4. Discarding your Blue 4 would close the blue stack at 3.",
       },
     ],
   },
@@ -124,6 +145,13 @@ const tactics: Tactic[] = [
         hint: "A ready card on the left can share its colour with a later card.",
         reason: "White points to the ready 2. Red points to the 5.",
       },
+      {
+        facts: "Yellow needs a 3 and Green needs a 2. The next hand, left to right, is Green 2, Yellow 5, Green 4, Yellow 3.",
+        question: "Which colour clue sets up a play?",
+        choices: ["Clue Yellow", "Clue Green"], correct: 0,
+        hint: "Check the last card each colour clue marks.",
+        reason: "Yellow points to its ready 3. Green points to its 4 while the stack needs a 2.",
+      },
     ],
   },
   {
@@ -151,6 +179,13 @@ const tactics: Tactic[] = [
         hint: "Before counting a 5 as a loss, check whether its 4 survives.",
         reason: "Blue 3 is built and Blue 5 is blocked. White 5 still scores, so the white card risks a point half the time.",
       },
+      {
+        facts: "Red and Blue are built to 4. Your red card could be either of two Red 1s or the Red 5. Your blue card could be the remaining Blue 1 or Blue 5. Within each colour, each listed copy is equally likely.",
+        question: "Which discard has the smaller chance of losing a point?",
+        choices: ["The blue card", "The red card"], correct: 1,
+        hint: "Two possible faces need not have equal chances.",
+        reason: "Only a 5 costs a point. One of three red copies is a 5. One of two blue copies is a 5.",
+      },
     ],
   },
 ];
@@ -160,10 +195,17 @@ export interface TacticsState {
   hand: number;
   choice: number | null;
   flipped: boolean;
+  missed: number[];
+  reviewing: boolean;
 }
 
-function freshHand(level: number, hand: number): TacticsState {
-  return { level, hand, choice: null, flipped: level < tactics.length && Math.random() < 0.5 };
+function freshHand(level: number, hand: number, missed: number[] = [], reviewing = false): TacticsState {
+  const hasChoices = level < tactics.length || reviewing;
+  return { level, hand, choice: null, flipped: hasChoices && Math.random() < 0.5, missed, reviewing };
+}
+
+function skillIndex(state: TacticsState): number {
+  return state.reviewing ? state.missed[0] : state.level;
 }
 
 function isCorrect(state: TacticsState, hand: Hand): boolean {
@@ -174,45 +216,65 @@ export function initialTactics(saved?: string | null): TacticsState {
   if (saved) {
     try {
       const s = JSON.parse(saved);
-      if (s && Number.isInteger(s.level) && s.level >= 0 && s.level <= tactics.length &&
-          Number.isInteger(s.hand) && s.hand >= 0 && s.hand < 3 &&
+      const missed = s.missed === undefined ? [] : s.missed;
+      const reviewing = s.reviewing === undefined ? false : s.reviewing;
+      const validMisses = Array.isArray(missed) && missed.every((id, i) =>
+        Number.isInteger(id) && id >= 0 && id < tactics.length && id <= s.level &&
+        (i === 0 || id > missed[i - 1]));
+      const validHand = reviewing
+        ? s.level === tactics.length && validMisses && missed.length > 0 && s.hand >= 1 && s.hand <= 3
+        : s.level === tactics.length ? s.hand === 0 && s.choice === null : s.hand >= 0 && s.hand < 3;
+      if (Number.isInteger(s.level) && s.level >= 0 && s.level <= tactics.length &&
+          Number.isInteger(s.hand) && validHand && validMisses && typeof reviewing === "boolean" &&
           (s.choice === null || s.choice === 0 || s.choice === 1) &&
-          (s.flipped === undefined || typeof s.flipped === "boolean") &&
-          (s.level < tactics.length || (s.hand === 0 && s.choice === null))) {
-        return { level: s.level, hand: s.hand, choice: s.choice, flipped: s.flipped ?? false };
+          (s.flipped === undefined || typeof s.flipped === "boolean")) {
+        return { level: s.level, hand: s.hand, choice: s.choice, flipped: s.flipped ?? false, missed, reviewing };
       }
     } catch { /* A damaged save starts a new course. */ }
   }
   return freshHand(0, 0);
 }
 
+export function reviewTactic(state: TacticsState): TacticsState {
+  if (state.level !== tactics.length || state.reviewing || !state.missed.length) return state;
+  return freshHand(state.level, 3, state.missed, true);
+}
+
 export function chooseTactic(state: TacticsState, choice: number): TacticsState {
-  if (state.level >= tactics.length || state.choice !== null || (choice !== 0 && choice !== 1)) return state;
-  return { ...state, choice };
+  const level = skillIndex(state), skill = tactics[level];
+  if (!skill || state.choice !== null || (choice !== 0 && choice !== 1)) return state;
+  const answered = { ...state, choice };
+  if (!isCorrect(answered, skill.hands[state.hand]) && !state.missed.includes(level)) {
+    answered.missed = [...state.missed, level];
+  }
+  return answered;
 }
 
 export function nextTactic(state: TacticsState): TacticsState {
-  const skill = tactics[state.level];
+  const skill = tactics[skillIndex(state)];
   if (!skill || state.choice === null) return state;
   const correct = isCorrect(state, skill.hands[state.hand]);
-  if (state.hand === 0) return correct ? freshHand(state.level, 1) : { ...state, choice: null };
-  if (correct) return freshHand(state.level + 1, 0);
-  return freshHand(state.level, state.hand === 1 ? 2 : 1);
+  if (state.reviewing && correct) return freshHand(state.level, 0, state.missed.slice(1));
+  if (state.hand === 0) return correct ? freshHand(state.level, 1, state.missed) : { ...state, choice: null };
+  if (correct) return freshHand(state.level + 1, 0, state.missed);
+  return freshHand(state.level, state.hand === 1 ? 2 : 1, state.missed, state.reviewing);
 }
 
 export function tacticsView(state: TacticsState): string {
   const close = '<button class="btn" data-click="tactic-close">Back to table</button>';
-  const skill = tactics[state.level];
+  const level = skillIndex(state), skill = tactics[level];
   if (!skill) {
+    const nextReview = tactics[state.missed[0]];
+    const review = nextReview ? '<button class="btn primary" data-click="tactic-review">Review: ' + nextReview.title + '</button>' : "";
     return '<h2 id="tactic-title" tabindex="-1">Five tactics complete</h2>' +
-      '<p>You solved a check for each skill.</p>' + close +
+      '<p>You solved a check for each skill.</p>' + review + close +
       '<button class="btn" data-click="tactic-restart">Practise again</button>';
   }
   const hand = skill.hands[state.hand], answered = state.choice !== null;
   const title = '<h2 id="tactic-title" tabindex="-1">' + skill.title + '</h2>';
-  const progress = '<p>Tactic ' + (state.level + 1) + ' of ' + tactics.length + ' · ' +
+  const progress = state.reviewing ? '<p>Review hand</p>' : '<p>Tactic ' + (state.level + 1) + ' of ' + tactics.length + ' · ' +
     (state.hand === 0 ? 'Guided hand' : 'Your check') + '</p>';
-  const rule = state.hand === 0 ? '<p>' + skill.rule + '</p>' : state.level === 3
+  const rule = state.hand === 0 ? '<p>' + skill.rule + '</p>' : level === 3
     ? '<details><summary>Table agreement</summary><p>' + skill.rule + '</p></details>' : '';
   const choices = state.flipped ? [...hand.choices].reverse() : hand.choices;
   const buttons = choices.map((label, i) =>
@@ -221,7 +283,7 @@ export function tacticsView(state: TacticsState): string {
   let feedback = '';
   if (answered) {
     const correct = isCorrect(state, hand);
-    const next = correct ? (state.hand === 0 ? 'Try a new hand' :
+    const next = correct && state.reviewing ? 'Finish review' : correct ? (state.hand === 0 ? 'Try a new hand' :
       state.level === tactics.length - 1 ? 'Finish tactics' : 'Next tactic') :
       state.hand === 0 ? 'Try again' : 'Try another hand';
     feedback = '<div class="practice-result"><h3 id="tactic-feedback" tabindex="-1">' +
