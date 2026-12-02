@@ -859,7 +859,16 @@ test("the optional remembered-colour check unlocks after reading the guided clue
     for (const [i, answer] of ["Discard slot 3", "Play slot 3"].entries()) {
       assert.deepEqual([drill.level, drill.hand, drill.choice], [3, 4 + i, null]);
       assert.deepEqual(nextTactic(drill), drill);
-      assert.match(tacticsView(drill), /data-click="tactic-remember-back"/);
+      const html = tacticsView(drill);
+      assert.match(html, /data-click="tactic-remember-back"/);
+      assert.match(html, /Three players/);
+      assert.ok(html.includes("Red needed a 2 when you were clued Red"));
+      assert.ok(html.includes("the next player played " + (i === 0 ? "Red" : "Blue") + " 2"));
+      const row = html.match(/<ol\b[^>]*>([\s\S]*?)<\/ol>/)[1];
+      assert.deepEqual([...row.matchAll(/class="tactic-colour">([^<]+)</g)].map(match => match[1]),
+        ["Red", "Not red", "Red", "Not red", "Not red"]);
+      assert.deepEqual([...row.matchAll(/class="tactic-rank">([^<]+)</g)].map(match => match[1]),
+        Array(5).fill("?"));
       const exit = leaveRememberedColour(drill);
       assert.deepEqual([exit.level, exit.hand, exit.choice], [3, 1, null]);
       const correct = option(drill, answer);
