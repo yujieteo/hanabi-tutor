@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { act, chooseBot, game, initEngine, over, seatGuidelines, start } from "../dist/core.js";
 import { createPersonalPractice } from "../dist/personal-practice.js";
 
-import { initialReviewPractice, practiceView } from "../dist/transfer.js";
+import { choosePracticeCard, commitPractice, initialReviewPractice, practiceView } from "../dist/transfer.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
 
@@ -97,4 +97,19 @@ test("review practice names the source of an eligible, alternate or sample hand"
   assert.equal(heading(0, 28), "Your game · Turn 29");
   assert.equal(heading(1, 28), "Another turn from your game · Turn 46");
   assert.equal(heading(2, 28), "Sample hand");
+});
+
+test("review explains the safe alternative only after the learner commits", () => {
+  const hand = createPersonalPractice([witness], 0);
+  const [safe, risky] = hand.cards;
+  for (const choice of [safe, risky]) {
+    const selected = choosePracticeCard(initialReviewPractice(hand), choice.slot);
+    assert.ok(!practiceView(selected).includes(safe.explanation));
+    const feedback = practiceView(commitPractice(selected)).split('id="practice-feedback"')[1];
+    const [visible, details] = feedback.split("<details>");
+    assert.ok(visible.includes(safe.explanation));
+    assert.ok(!visible.includes(risky.explanation));
+    assert.equal(details.includes(risky.explanation), choice === risky);
+    assert.ok(!details.includes(safe.explanation));
+  }
 });
