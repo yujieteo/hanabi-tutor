@@ -7,13 +7,13 @@
   <meta name="description" content="Learn Hanabi one move at a time, with friends or bots.">
   <title>Hanabi Tutor</title>
   <link rel="stylesheet" href="./tutor.css">
-  <script type="module" src="./ui.js"></script>
+  <script defer src="./start.js" data-game="GAME_ENTRY"></script>
 </head>
 <body>
   <a class="skip-game" href="#app">Skip to game</a>
   <header><h1>Hanabi Tutor</h1></header>
   <main>
-    <div id="app" tabindex="-1"><p role="status">Dealing cards…</p></div>
+    <div id="app" tabindex="-1"><p role="status" id="dealing">Dealing cards…</p><a id="retry-deal" href="?retry=1">Reload game</a></div>
     <noscript>Enable JavaScript to play.</noscript>
   </main>
   <footer>
