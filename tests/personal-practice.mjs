@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { act, chooseBot, game, initEngine, over, seatGuidelines, start } from "../dist/core.js";
 import { createPersonalPractice, emptyPracticeHistory, recordPractice } from "../dist/personal-practice.js";
 
-import { choosePracticeCard, commitPractice, initialReviewPractice, initialRiskExample, practiceView } from "../dist/transfer.js";
+import { choosePracticeCard, commitPractice, initialReviewPractice, initialRiskExample, nextRiskExample, practiceView } from "../dist/transfer.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
 
@@ -268,6 +268,8 @@ test("the less frequent loss can cost more points on a real two-risk turn", t =>
     const feedback = after.split('id="practice-feedback"')[1];
     assert.match(feedback.split("<details>")[0], /Slot 1 costs fewer points on average/);
     assert.match(feedback.split("<details>")[0], /1\.5/);
+    assert.ok(!feedback.split("<details>")[0].includes("50% × 0 + 50% × 3"));
+    assert.ok(feedback.split("<details>")[1].includes("50% × 0 + 50% × 3"));
     assert.ok(feedback.includes(blue.explanation));
     assert.ok(feedback.includes(redOrGreen.explanation));
     assert.doesNotMatch(feedback, /safe discard|was safe to discard/i);
@@ -294,4 +296,78 @@ test("a tie between the final Green 5 and Blue 5 cannot be graded as a mistake",
   assert.equal(row.context.discards[18], 1); // Blue 4 remains reachable.
   assert.deepEqual(row.context.possible[0].slice(0, 2), [[14], [19]]);
   assert.equal(createPersonalPractice([row], 0, 0), null);
+});
+
+test("only a committed standalone sample unlocks a fresh risk check", () => {
+  for (const generic of [initialReviewPractice(null), initialReviewPractice(createPersonalPractice([witness], 0))]) {
+    const graded = commitPractice(choosePracticeCard(generic, generic.reviewHand.preferredSlot));
+    assert.equal(nextRiskExample(graded), graded);
+  }
+  const first = initialRiskExample();
+  assert.equal(first.riskExample, 0);
+  assert.equal(nextRiskExample(first), first);
+  assert.doesNotMatch(practiceView(first), /data-click="practice-risk-next"/);
+  for (const card of first.reviewHand.cards) {
+    const selected = { ...choosePracticeCard(first, card.slot), reason: "My first answer" };
+    assert.equal(nextRiskExample(selected), selected);
+    const graded = commitPractice(selected);
+    assert.match(practiceView(graded), /data-click="practice-risk-next"/);
+    const second = nextRiskExample(graded);
+    assert.equal(second.riskExample, 1);
+    assert.equal(second.reviewHand.source, "sample");
+    assert.notDeepEqual(second.reviewHand.cards, first.reviewHand.cards);
+    assert.equal(second.choice, null);
+    assert.equal(second.reason, "");
+    assert.equal(second.committed, false);
+    assert.equal(second.correctCount, graded.correctCount);
+    assert.equal(nextRiskExample(second), second);
+    for (const answer of second.reviewHand.cards) {
+      const chosen = choosePracticeCard(second, answer.slot);
+      const before = practiceView(chosen);
+      assert.doesNotMatch(before, /id="practice-feedback"|My first answer|costs fewer points on average/);
+      assert.ok(second.reviewHand.cards.every(candidate => !before.includes(candidate.explanation)));
+      const result = commitPractice(chosen);
+      assert.equal(result.correctCount - second.correctCount, Number(answer.slot === second.reviewHand.preferredSlot));
+      assert.equal(commitPractice(result), result);
+      assert.equal(nextRiskExample(result), result);
+      const feedback = practiceView(result);
+      assert.doesNotMatch(feedback, /data-click="practice-risk-next"/);
+      assert.ok(second.reviewHand.cards.every(candidate => feedback.includes(candidate.explanation)));
+    }
+  }
+});
+
+test("the second sample reverses the first deal's preference for a certain one-point loss", t => {
+  const replay = humanReplay(1, t);
+  const hand = createPersonalPractice(replay, 0, 42);
+  assert.equal(hand.turn, 43);
+  assert.equal(hand.safeSlot, null);
+  assert.equal(hand.preferredSlot, 2);
+  const first = initialRiskExample();
+  const second = nextRiskExample(commitPractice(choosePracticeCard(first, 1)));
+  const { source, reverseChoices, ...sampleFacts } = second.reviewHand;
+  assert.equal(source, "sample");
+  assert.equal(typeof reverseChoices, "boolean");
+  assert.deepEqual(JSON.parse(JSON.stringify(sampleFacts)), JSON.parse(JSON.stringify(hand)));
+
+  const [onePoint, uncertain] = hand.cards;
+  assert.deepEqual([onePoint.possibilities, onePoint.weights, onePoint.losses], [[24], [1], [1]]);
+  assert.deepEqual([uncertain.possibilities, uncertain.weights, uncertain.losses],
+    [[18, 23], [2 / 3, 1 / 3], [0, 2]]);
+  assert.equal(onePoint.expectedLoss, 1);
+  assert.equal(uncertain.expectedLoss, 2 / 3);
+  const before = practiceView(second);
+  assert.match(before, /Sample game · Turn 43/);
+  assert.match(before, /Blue 4/);
+  assert.match(before, /White 4/);
+  assert.match(before, /66\.67%/);
+  assert.match(before, /33\.33%/);
+  assert.doesNotMatch(before, /0\.67 reachable|33\.33% × 2/);
+  const result = commitPractice(choosePracticeCard(second, 2));
+  assert.equal(result.correctCount, 2);
+  const [summary, details] = practiceView(result).split('id="practice-feedback"')[1].split("<details>");
+  assert.match(summary, /Slot 2 costs fewer points on average/);
+  assert.match(summary, /0\.67 reachable points/);
+  assert.doesNotMatch(summary, /33\.33% × 2/);
+  assert.match(details, /66\.67% × 0 \+ 33\.33% × 2/);
 });
