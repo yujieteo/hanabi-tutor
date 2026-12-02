@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { suits } from "./cards.js";
+import { counts, suits } from "./cards.js";
 import { shade } from "./table.js";
 
 type TacticCard = [colour: string, rank: number];
@@ -11,6 +11,7 @@ interface Hand {
   slotLabels?: boolean;
   equallyLikely?: boolean;
   stacks?: [colour: string, top: number][];
+  discards?: [colour: string, rank: number, discarded: number][];
   facts?: string;
   question: string;
   choices: [string, string];
@@ -114,28 +115,37 @@ const tactics: Tactic[] = [
     rule: "A missing rank blocks every higher rank in its colour. Count the copies that still survive.",
     hands: [
       {
-        facts: "Green and White are built to 2. Each colour started with two 3s. One Green 3 has been discarded. Both White 3s survive.",
+        stacks: [["Green", 2], ["White", 2]],
+        discards: [["Green", 3, 1], ["White", 3, 0]],
+        choiceFaces: [[["White", 3]], [["Green", 3]]],
         question: "If you must discard a 3, which one?",
         choices: ["White 3", "Green 3"], correct: 0,
         hint: "Which colour could still play a 3 after your discard?",
         reason: "A second White 3 survives. Green needs the copy in your hand.",
       },
       {
-        facts: "Red is built to 3 and both Red 4s are discarded. Blue is built to 4. You hold both fives.",
+        stacks: [["Red", 3], ["Blue", 4]],
+        discards: [["Red", 4, 2]],
+        choiceFaces: [[["Blue", 5]], [["Red", 5]]],
         question: "Which five can you discard safely?",
         choices: ["Blue 5", "Red 5"], correct: 1,
         hint: "Trace the path from each stack to its 5.",
         reason: "Red can never reach 5 because its 4s are gone. Blue can still finish.",
       },
       {
-        facts: "White and Green are built to 2. Both Green 3s were discarded. One White 3 survives, and the only surviving White 4 is in your hand.",
+        stacks: [["White", 2], ["Green", 2]],
+        discards: [["Green", 3, 2], ["White", 3, 1], ["White", 4, 1]],
+        choiceFaces: [[["Green", 4]], [["White", 4]]],
         question: "Which 4 can you give up?",
         choices: ["Green 4", "White 4"], correct: 0,
         hint: "A surviving 3 keeps the path to a 4 open.",
         reason: "Green has no route to its 4. White can still reach its last 4.",
       },
       {
-        facts: "Red and Blue are built to 3. You hold one 4 of each colour. Your teammate holds the other Red 4. The other Blue 4 was discarded.",
+        facts: "Your teammate holds the other Red 4.",
+        stacks: [["Red", 3], ["Blue", 3]],
+        discards: [["Red", 4, 0], ["Blue", 4, 1]],
+        choiceFaces: [[["Blue", 4]], [["Red", 4]]],
         question: "Which 4 can you discard safely?",
         choices: ["Blue 4", "Red 4"], correct: 1,
         hint: "Count the copy in your teammate’s hand.",
@@ -447,6 +457,18 @@ function stackView(hand: Hand): string {
     '<ul role="list">' + items + '</ul></section>';
 }
 
+function discardView(hand: Hand): string {
+  if (!hand.discards) return "";
+  const items = hand.discards.map(([colour, value, gone]) => {
+    const suit = suits.indexOf(colour);
+    return '<li data-suit="' + suit + '" data-tone="' + shade(suit, value) +
+      '"><span class="discard-face">' + colour + ' ' + value + '</span> · <span class="discard-count">' +
+      gone + ' of ' + counts[value] + ' discarded</span></li>';
+  }).join("");
+  return '<section class="tactic-discards" aria-labelledby="tactic-discards-label"><h3 id="tactic-discards-label">Discard pile</h3>' +
+    '<ul role="list" aria-label="Relevant cards">' + items + '</ul></section>';
+}
+
 function clueHandView(state: TacticsState, hand: Hand): string {
   if (!hand.cards) return "";
   const colourChoice = state.hand > 0 && state.choice !== null
@@ -526,7 +548,7 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
   }
   const back = inExtension(state) ? '<button class="btn" data-click="tactic-endgame-back">Back to tactics</button>' : '';
   const facts = hand.facts && hand.choiceFaces ? hand.facts.replace(/(Red|Yellow|Green|Blue|White) ([1-5])\b/g, "$1&nbsp;$2") : hand.facts;
-  return title + progress + rule + (facts ? '<p>' + facts + '</p>' : '') + stackView(hand) +
+  return title + progress + rule + (facts ? '<p>' + facts + '</p>' : '') + stackView(hand) + discardView(hand) +
     '<h3 id="tactic-question">' + hand.question +
     '</h3>' + clueHandView(state, hand) + actions + feedback + '<div class="buttons">' + back + close + '</div>';
 }

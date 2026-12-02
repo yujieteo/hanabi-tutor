@@ -761,7 +761,7 @@ export function pileView(
       ? "Blocked"
       : rem[c] + " left";
     return [
-      "<tr><th>" + name(c) + "</th><td>" + n + "</td><td>" + status +
+      "<tr><th>" + name(c) + "</th><td>" + n + " of " + counts[rank(c)] + "</td><td>" + status +
       "</td></tr>",
     ];
   });
@@ -771,7 +771,7 @@ export function pileView(
     (losses.size ? " · " + losses.size + " last copies lost" : "") + "</summary><small>Last copies still in play: " +
     (critical.join(", ") || "none") + "</small>" +
     (lines.length
-      ? "<table><tr><th>Card</th><th>Out</th><th>Status</th></tr>" +
+      ? "<table><tr><th>Card</th><th>Discarded</th><th>Status</th></tr>" +
         lines.join("") + "</table>"
       : "") +
     "</details>";

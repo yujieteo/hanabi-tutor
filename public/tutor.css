@@ -283,13 +283,13 @@ footer a, .move-help a { display: inline-flex; align-items: center; min-height: 
 .setup-choice .tactic-rank { display: inline; font: inherit; }
 .setup-choice:disabled { opacity: 1; }
 
-.tactic-stacks {
+.tactic-stacks, .tactic-discards {
   margin-block: .75rem;
   padding: .6rem .75rem;
   background: var(--chip);
   border-radius: .4rem;
 }
-.tactic-stacks ul {
+.tactic-stacks ul, .tactic-discards ul {
   display: flex;
   flex-wrap: wrap;
   gap: .25rem 1rem;
@@ -297,12 +297,12 @@ footer a, .move-help a { display: inline-flex; align-items: center; min-height: 
   margin: .25rem 0 0;
   padding: 0;
 }
-.tactic-stacks li {
+.tactic-stacks li, .tactic-discards li {
   display: inline-flex;
   align-items: baseline;
   gap: .25rem;
 }
-.tactic-stacks li::before {
+.tactic-stacks li::before, .tactic-discards li::before {
   content: "";
   align-self: center;
   width: .65em;
@@ -311,3 +311,6 @@ footer a, .move-help a { display: inline-flex; align-items: center; min-height: 
   border: 1px solid var(--line);
   border-radius: 50%;
 }
+
+.tactic-discards ul { display: grid; gap: .25rem; }
+.tactic-discards .discard-face { font-weight: 600; }
