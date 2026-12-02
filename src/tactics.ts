@@ -436,6 +436,15 @@ export function initialTactics(saved?: string | null): TacticsState {
   return freshHand({ level: 0, missed: [], reviewing: false, endgameActive: false, endgameCompleted: false, fuseActive: false, fuseCompleted: false }, 0);
 }
 
+export type ReplayTactic = 0 | 2 | 4;
+
+export function startReplayTactic(skill: ReplayTactic): TacticsState {
+  return freshHand({
+    level: tactics.length, reviewing: true, missed: [skill], endgameActive: false,
+    endgameCompleted: false, fuseActive: false, fuseCompleted: false,
+  }, 1);
+}
+
 export function reviewTactic(state: TacticsState): TacticsState {
   if (!tacticsComplete(state) || !state.missed.length) return state;
   return freshHand({ ...state, reviewing: true }, 3);
@@ -571,8 +580,9 @@ export function tacticsComplete(state: TacticsState): boolean {
   return state.level === tactics.length && !state.reviewing && !inExtension(state);
 }
 
-export function tacticsView(state: TacticsState, personalTurn?: number, exhausted = false): string {
-  const close = '<button class="btn" data-click="tactic-close">Back to table</button>';
+export function tacticsView(state: TacticsState, personalTurn?: number, exhausted = false, replayTurn?: number): string {
+  const returnLabel = replayTurn === undefined ? "Back to table" : "Back to turn " + replayTurn;
+  const close = '<button class="btn" data-click="tactic-close">' + returnLabel + '</button>';
   const level = skillIndex(state), skill = currentSkill(state);
   if (!skill) {
     const nextReview = tactics[state.missed[0]];
@@ -591,7 +601,7 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
   const remembering = inRememberedColour(state);
   const title = '<h2 id="tactic-title" tabindex="-1">' + (remembering ? 'Remember a colour clue' : skill.title) + '</h2>';
   const table = state.endgameActive && state.hand >= 3 ? "Five players" : "Two players";
-  const progress = remembering ? '<p>Three players · ' + (state.hand === firstRememberedHand ? 'Guided hand' : 'Your check') + '</p>' : inExtension(state) ? '<p>' + table + ' · ' + (state.hand === 0 ? 'Guided hand' : 'Your check') + '</p>' :
+  const progress = replayTurn !== undefined ? '<p>Practice hand for turn ' + replayTurn + '</p>' : remembering ? '<p>Three players · ' + (state.hand === firstRememberedHand ? 'Guided hand' : 'Your check') + '</p>' : inExtension(state) ? '<p>' + table + ' · ' + (state.hand === 0 ? 'Guided hand' : 'Your check') + '</p>' :
     state.reviewing ? '<p>Review hand</p>' : '<p>Tactic ' + (state.level + 1) + ' of ' + tactics.length + ' · ' +
     (state.hand === 0 ? 'Guided hand' : 'Your check') + '</p>';
   const rule = remembering ? (state.hand === firstRememberedHand ? '<p>' + rememberedColourRule + '</p>' : '<details><summary>Table agreement</summary><p>' + rememberedColourRule + '</p></details>') : state.hand === 0 ? '<p>' + skill.rule + '</p>' : level === 3
@@ -627,7 +637,8 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
     const setup = canTryRememberedColour(state) ? '<button class="btn" data-click="tactic-remember">Try a three-player clue</button>' : canTrySetup(state) ? '<button class="btn" data-click="tactic-setup">Try a five-player hand</button>' : '';
     feedback = '<div class="practice-result"><h3 id="tactic-feedback" tabindex="-1">' +
       (correct ? 'Correct' : 'Look again') + '</h3><p>' + (correct ? hand.reason : hand.hint) +
-      '</p>' + playedExample + '<button class="btn primary" data-click="tactic-next">' + next + '</button>' + setup + '</div>';
+      '</p>' + playedExample + (correct && replayTurn !== undefined ? '' :
+        '<button class="btn primary" data-click="tactic-next">' + next + '</button>') + setup + '</div>';
   }
   const back = remembering && !(state.hand > firstRememberedHand && isCorrect(state, hand)) ? '<button class="btn" data-click="tactic-remember-back">Back to clue practice</button>' : inExtension(state) ? '<button class="btn" data-click="tactic-endgame-back">Back to tactics</button>' : '';
   const facts = hand.facts && hand.choiceFaces ? hand.facts.replace(/(Red|Yellow|Green|Blue|White) ([1-5])\b/g, "$1&nbsp;$2") : hand.facts;

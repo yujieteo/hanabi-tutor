@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { initialTactics, chooseTactic, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, startRememberedColour, leaveRememberedColour, leaveEndgame, tacticsComplete, tacticsView, type TacticsState } from "./tactics.js";
+import { startReplayTactic, type ReplayTactic, initialTactics, chooseTactic, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, startRememberedColour, leaveRememberedColour, leaveEndgame, tacticsComplete, tacticsView, type TacticsState } from "./tactics.js";
 import { createPersonalPractice, emptyPracticeHistory, recordPractice, type PracticeHistory, type PersonalPracticeCase } from "./personal-practice.js";
 import { initialRiskExample, nextRiskExample, initialReviewPractice, choosePracticeCard, commitPractice, initialPractice, nextPractice, practiceView, type PracticeRound, type PracticeState } from "./transfer.js";
 import { initEngine } from "./engine.js";
@@ -562,6 +562,7 @@ let practice: PracticeState | null = null;
 const tacticsKey = "hanabi-tactics-v1";
 let savedTactics: string | null = null;
 let tactics: TacticsState | null = null;
+let replayTacticTurn: number | undefined;
 let tacticsHand: PersonalPracticeCase | null = null;
 const practisedBySeat = new Map<number, PracticeHistory>();
 let tableNeedsUpdate = false;
@@ -576,12 +577,14 @@ function updateTactics(state: TacticsState, focusId: string): void {
   const panel = document.getElementById("discard-practice");
   if (!panel) return;
   tactics = state;
-  savedTactics = JSON.stringify(state);
-  try { window.localStorage.setItem(tacticsKey, savedTactics); } catch { /* Resume in memory. */ }
+  if (replayTacticTurn === undefined) {
+    savedTactics = JSON.stringify(state);
+    try { window.localStorage.setItem(tacticsKey, savedTactics); } catch { /* Resume in memory. */ }
+  }
   const history = practisedBySeat.get(liveReviewSeat());
   tacticsHand = tacticsComplete(state) ? currentPlayersExercise(history) : null;
   panel.setAttribute("aria-labelledby", "tactic-title");
-  panel.innerHTML = tacticsView(state, tacticsHand?.turn, !tacticsHand && !!history?.turns.size);
+  panel.innerHTML = tacticsView(state, tacticsHand?.turn, !tacticsHand && !!history?.turns.size, replayTacticTurn);
   (document.getElementById(focusId) ?? document.getElementById("tactic-title"))?.focus();
 }
 
@@ -594,7 +597,7 @@ function showPractice(focusId: string): void {
   if (reason instanceof HTMLInputElement) reason.value = practice.reason;
   document.getElementById(focusId)?.focus();
 }
-function openPractice(mode: "discard" | "tactics"): void {
+function openPractice(mode: "discard" | "tactics", replaySkill?: ReplayTactic): void {
   if (practice || tactics || game.autoPicking || game.curtain && !game.ended) return;
   const root = tableRoot(), table = document.createElement("div");
   table.id = "paused-table";
@@ -607,6 +610,11 @@ function openPractice(mode: "discard" | "tactics"): void {
   root.append(table, panel);
   tableNeedsUpdate = false;
   if (mode === "tactics") {
+    if (replaySkill !== undefined && game.ended && game.review !== null) {
+      replayTacticTurn = game.review + 1;
+      updateTactics(startReplayTactic(replaySkill), "tactic-title");
+      return;
+    }
     try { savedTactics = window.localStorage.getItem(tacticsKey) ?? savedTactics; } catch { /* Use session progress. */ }
     updateTactics(initialTactics(savedTactics), "tactic-title");
     return;
@@ -629,7 +637,8 @@ function closePractice(): void {
     return;
   }
   tacticsHand = null;
-  const entryId = tactics ? "open-tactics" : "try-discard";
+  const entryId = replayTacticTurn !== undefined ? "review-tactic" : tactics ? "open-tactics" : "try-discard";
+  replayTacticTurn = undefined;
   tactics = null;
   practice = null;
   tableRoot().replaceChildren(...Array.from(table.childNodes));
@@ -904,6 +913,10 @@ function connectControls(): void {
   type Handler = (control: HTMLElement) => void;
   const handlers: Record<string, Handler> = {
     "practice-open": () => openPractice("discard"),
+    "review-tactic"(el) {
+      const skill = Number(el.dataset.skill);
+      if (skill === 0 || skill === 2 || skill === 4) openPractice("tactics", skill);
+    },
     "tactic-open": () => openPractice("tactics"),
     "tactic-close": closePractice,
     "tactic-choice"(el) {
