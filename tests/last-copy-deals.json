@@ -1,0 +1,151 @@
+{
+  "players": 5,
+  "seed": 918211,
+  "deck": [2, 11, 12, 19, 15, 10, 20, 20, 14, 8, 13, 3, 9, 1, 12, 17, 18, 3, 0, 5, 16, 16, 17, 15, 22, 22, 7, 21, 24, 2, 20, 10, 18, 10, 4, 0, 5, 6, 15, 13, 8, 6, 7, 5, 21, 0, 23, 23, 11, 1],
+  "mode": "human",
+  "random": "Numerical Recipes LCG, unsigned 32-bit: (1664525 * state + 1013904223) mod 2^32. Divide by 2^32 for Fisher-Yates.",
+  "replay": "start() deals contiguous hands in seat order, then draws from the front of the remaining deck. Replay the first turn - 1 actions, then commit the position’s move as an independent branch. Seats and slots are zero-based.",
+  "actions": [
+    ["rank", 1, 1],
+    ["play", 0],
+    ["color", 3, 1],
+    ["color", 0, 4],
+    ["play", 2],
+    ["color", 3, 1],
+    ["play", 3],
+    ["rank", 5, 3],
+    ["color", 4, 1],
+    ["color", 2, 1],
+    ["color", 3, 1],
+    ["play", 3],
+    ["discard", 0],
+    ["color", 1, 4],
+    ["play", 2],
+    ["discard", 0],
+    ["play", 0],
+    ["color", 0, 3],
+    ["play", 1],
+    ["discard", 0],
+    ["discard", 0],
+    ["play", 0],
+    ["rank", 5, 3],
+    ["color", 0, 4],
+    ["play", 3],
+    ["discard", 0],
+    ["rank", 4, 4],
+    ["discard", 0],
+    ["color", 3, 4],
+    ["play", 3],
+    ["discard", 0],
+    ["rank", 3, 3],
+    ["discard", 0],
+    ["discard", 1],
+    ["play", 0],
+    ["color", 4, 1],
+    ["play", 2],
+    ["discard", 0],
+    ["color", 4, 4],
+    ["play", 1],
+    ["rank", 5, 2],
+    ["discard", 0],
+    ["play", 1],
+    ["color", 1, 2],
+    ["rank", 2, 2],
+    ["discard", 0],
+    ["discard", 2],
+    ["play", 1],
+    ["color", 1, 4]
+  ],
+  "positions": [
+    {
+      "turn": 9,
+      "seat": 3,
+      "scenario": "Known five with no clear score advantage for a safer move",
+      "move": ["discard", 0],
+      "actualCard": "Yellow 5",
+      "pointsLost": 1,
+      "clues": 3,
+      "discardRisk": [1, 0, 0, 0],
+      "expectedHints": {
+        "focus": null,
+        "literal": null
+      }
+    },
+    {
+      "turn": 13,
+      "seat": 2,
+      "scenario": "Equal discard risks and a near tie",
+      "move": ["discard", 0],
+      "actualCard": "Green 5",
+      "pointsLost": 1,
+      "clues": 0,
+      "discardRisk": [
+        0.1,
+        0.1,
+        0.1,
+        0.1
+      ],
+      "expectedHints": {
+        "focus": null,
+        "literal": null
+      }
+    },
+    {
+      "turn": 19,
+      "seat": 3,
+      "scenario": "Known last five with a scoring play available",
+      "move": ["discard", 0],
+      "actualCard": "Yellow 5",
+      "pointsLost": 1,
+      "clues": 0,
+      "discardRisk": [
+        1,
+        0.2,
+        0,
+        0
+      ],
+      "expectedHints": {
+        "focus": "play",
+        "literal": null
+      }
+    },
+    {
+      "turn": 30,
+      "seat": 4,
+      "scenario": "Two copy-safe alternatives with different expected scores",
+      "move": ["discard", 3],
+      "actualCard": "Blue 4",
+      "pointsLost": 2,
+      "clues": 0,
+      "discardRisk": [
+        0,
+        0,
+        0.125,
+        1
+      ],
+      "expectedHints": {
+        "focus": null,
+        "literal": "discard"
+      }
+    },
+    {
+      "turn": 49,
+      "seat": 3,
+      "scenario": "A clue sets up a play before time runs out",
+      "move": ["discard", 2],
+      "actualCard": "White 5",
+      "pointsLost": 1,
+      "clues": 2,
+      "discardRisk": [
+        0.5,
+        0,
+        0.5,
+        0.3333333333333333
+      ],
+      "expectedHints": {
+        "focus": "clue",
+        "literal": "clue"
+      }
+    }
+  ]
+}

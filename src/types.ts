@@ -70,6 +70,8 @@ export type RatingRow =
     | "Orders",
     number
   >
+  & Metric<"CopyRisk" | "CopyLoss", number>
+  & Partial<Metric<"DiscardEvidence", { alternative: Move; gap: number; margin: number }>>
   & Partial<Metric<"LegalMax", number>>
   & Metric<"Rank" | "DealRank", number | null>
   & Metric<"Rated" | "Exact" | "Close" | "LegalBest", boolean>
