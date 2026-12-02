@@ -240,14 +240,14 @@ function reviewFeedback(state: PracticeState, hand: ReviewHand): string {
     const percent = card.risk * 100;
     const display = percent > 0 && percent < 0.01 ? "&lt;0.01%" :
       percent < 100 && percent > 99.99 ? "&gt;99.99%" : Number(percent.toFixed(2)) + "%";
-    return "<li>Slot " + card.slot + " · " + display + " chance of losing a needed last copy.</li>";
+    const consequence = card.slot === hand.safeSlot ? "" : "<p>" + card.explanation + "</p>";
+    return "<li>Slot " + card.slot + " · " + display +
+      " chance of losing a needed last copy." + consequence + "</li>";
   }).join("");
   return '<div class="practice-result"><h3 id="practice-feedback" tabindex="-1">' +
     (chosen.slot === hand.safeSlot ? "Safe discard" : "Slot " + hand.safeSlot + " was safe to discard") +
     "</h3><p>" + safe.explanation + "</p>" + personalReason(state.reason) +
-    "<details><summary>Discard odds</summary>" +
-    (chosen === safe ? "" : "<p>Your slot " + chosen.slot + " · " + chosen.explanation + "</p>") +
-    "<ul>" + odds + "</ul></details></div>";
+    "<details><summary>Discard odds</summary><ul>" + odds + "</ul></details></div>";
 }
 
 export function practiceView(state: PracticeState): string {
