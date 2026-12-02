@@ -1,0 +1,60 @@
+[
+  {
+    "seed": 9165098,
+    "turn": 59,
+    "seat": 1,
+    "stacks": [4, 5, 2, 4, 2],
+    "discards": [2, 1, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0, 2, 0, 0, 2, 0],
+    "deck": [2, 17, 17, 20, 23, 24, 5, 14, 2, 16, 8, 12, 10, 20, 0, 3, 5, 0, 1, 23, 13, 18, 8, 18, 1, 7, 19, 9, 15, 20, 13, 15, 10, 0, 15, 6, 11, 10, 7, 16, 12, 11, 22, 22, 21, 21, 6, 5, 3, 4],
+    "actions": [
+      ["rank", 1, 2], ["rank", 1, 0], ["play", 2], ["color", 2, 2],
+      ["color", 4, 0], ["play", 2], ["rank", 5, 1], ["color", 1, 2],
+      ["play", 4], ["color", 0, 2], ["discard", 1], ["play", 2],
+      ["color", 0, 1], ["play", 4], ["color", 0, 0], ["play", 0],
+      ["discard", 2], ["discard", 1], ["rank", 4, 2], ["discard", 2],
+      ["play", 1], ["discard", 2], ["rank", 5, 0], ["discard", 0],
+      ["discard", 2], ["rank", 5, 2], ["color", 3, 0], ["play", 4],
+      ["discard", 2], ["rank", 4, 1], ["discard", 4], ["rank", 1, 2],
+      ["discard", 0], ["rank", 2, 1], ["discard", 3], ["rank", 3, 0],
+      ["discard", 0], ["rank", 3, 2], ["discard", 2], ["rank", 2, 2],
+      ["discard", 4], ["play", 4], ["color", 2, 1], ["play", 4],
+      ["rank", 3, 1], ["color", 1, 1], ["play", 4], ["discard", 0],
+      ["color", 3, 1], ["play", 4], ["discard", 0], ["play", 0],
+      ["play", 2], ["play", 0], ["color", 4, 1], ["play", 4],
+      ["rank", 1, 0], ["play", 0]
+    ],
+    "choices": [
+      {"slot": 1, "card": 24, "risk": 0, "points": 0},
+      {"slot": 3, "card": 13, "risk": 1, "points": 2}
+    ]
+  },
+  {
+    "seed": 9165365,
+    "turn": 59,
+    "seat": 1,
+    "stacks": [2, 3, 4, 5, 1],
+    "discards": [1, 1, 2, 1, 0, 2, 0, 0, 2, 0, 2, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0],
+    "deck": [10, 11, 21, 10, 0, 24, 1, 8, 5, 13, 23, 22, 15, 16, 23, 19, 4, 2, 5, 12, 16, 0, 17, 18, 21, 12, 2, 8, 3, 17, 15, 10, 11, 15, 5, 6, 14, 7, 22, 18, 20, 7, 20, 1, 13, 20, 3, 0, 9, 6],
+    "actions": [
+      ["rank", 5, 1], ["rank", 1, 0], ["rank", 1, 1], ["play", 0],
+      ["color", 2, 0], ["rank", 2, 0], ["play", 0], ["discard", 3],
+      ["rank", 5, 0], ["play", 2], ["discard", 1], ["color", 1, 0],
+      ["play", 4], ["rank", 1, 2], ["discard", 2], ["color", 2, 1],
+      ["play", 4], ["rank", 4, 1], ["discard", 1], ["play", 2],
+      ["discard", 4], ["rank", 3, 1], ["discard", 1], ["rank", 2, 0],
+      ["discard", 3], ["discard", 1], ["rank", 4, 0], ["rank", 3, 1],
+      ["discard", 1], ["rank", 3, 1], ["discard", 3], ["rank", 2, 2],
+      ["color", 3, 0], ["play", 4], ["color", 3, 2], ["play", 2],
+      ["discard", 3], ["discard", 1], ["color", 3, 1], ["discard", 3],
+      ["play", 3], ["color", 1, 0], ["play", 4], ["discard", 2],
+      ["color", 1, 0], ["play", 4], ["discard", 1], ["color", 3, 0],
+      ["play", 4], ["discard", 1], ["rank", 5, 1], ["play", 1],
+      ["discard", 2], ["color", 2, 1], ["color", 4, 1], ["play", 3],
+      ["color", 0, 0], ["play", 4]
+    ],
+    "choices": [
+      {"slot": 1, "card": 24, "risk": 1, "points": 1},
+      {"slot": 4, "card": 13, "risk": 0, "points": 0}
+    ]
+  }
+]
