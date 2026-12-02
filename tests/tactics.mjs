@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
+import { counts, material, rank, suits } from "../dist/cards.js";
 import { initEngine, next, over, score } from "../dist/engine.js";
 import { chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, leaveEndgame, tacticsView } from "../dist/tactics.js";
 
@@ -664,6 +665,78 @@ test("the stacks show the top ranks while the discard hands retain their clue an
         if (hand === 0) assert.match(html, /Green can still reach 5/);
         if (hand === 3) assert.match(html.replaceAll('&nbsp;', ' '), /last Green 4 is still in play/i);
       }
+    }
+  }
+});
+
+test("each last-copy answer preserves the attainable score shown by its public evidence", () => {
+  const hands = [
+    { stacks: { Green: 2, White: 2 }, discards: { "Green 3": 1, "White 3": 0 }, choices: ["White 3", "Green 3"] },
+    { stacks: { Red: 3, Blue: 4 }, discards: { "Red 4": 2 }, choices: ["Blue 5", "Red 5"] },
+    { stacks: { White: 2, Green: 2 }, discards: { "Green 3": 2, "White 3": 1, "White 4": 1 }, choices: ["Green 4", "White 4"] },
+    { stacks: { Red: 3, Blue: 3 }, discards: { "Red 4": 0, "Blue 4": 1 }, choices: ["Blue 4", "Red 4"] },
+  ];
+  function cardId(label) {
+    const [colour, number] = label.split(" ");
+    assert.ok(suits.includes(colour) && /^[1-5]$/.test(number));
+    return 5 * suits.indexOf(colour) + Number(number) - 1;
+  }
+
+  for (const [hand, expected] of hands.entries()) {
+    for (const flipped of [false, true]) {
+      const reviewing = hand === 3;
+      const state = initialTactics(JSON.stringify({ level: reviewing ? 5 : 2, hand, choice: null,
+        flipped, missed: reviewing ? [2] : [], reviewing }));
+      const html = tacticsView(state).replaceAll("&nbsp;", " ");
+      const stackRegion = html.match(/<section class="tactic-stacks"[^>]*>([\s\S]*?)<\/section>/)[1];
+      const tops = Object.fromEntries([...stackRegion.matchAll(/class="stack-colour">([^<]+)<\/span>\s*<b class="stack-top">(\d+)<\/b>/g)]
+        .map(([, colour, top]) => [colour, Number(top)]));
+      assert.deepEqual(tops, expected.stacks);
+      const stacks = suits.map(colour => tops[colour] ?? 0);
+      const remaining = Array.from({ length: 25 }, (_, id) =>
+        counts[rank(id)] - Number(rank(id) <= stacks[Math.floor(id / 5)]));
+      const pile = html.match(/<section class="tactic-discards" aria-labelledby="tactic-discards-label">([\s\S]*?)<\/section>/)[1];
+      assert.match(pile, /id="tactic-discards-label">Discard pile</);
+      const discarded = {};
+      for (const [, item] of pile.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)) {
+        const face = item.match(/class="discard-face">([^<]+)</)[1];
+        const [, n, total] = item.match(/class="discard-count">(\d+) of (\d+) discarded</);
+        const id = cardId(face);
+        assert.equal(Number(total), counts[rank(id)]);
+        assert.equal(discarded[face], undefined);
+        discarded[face] = Number(n);
+        remaining[id] -= Number(n);
+      }
+      assert.deepEqual(discarded, expected.discards);
+      if (reviewing) assert.match(html, /teammate holds the other Red 4/i);
+      assert.doesNotMatch(html, /id="tactic-feedback"|aria-pressed=|practice-result|data-correct=/);
+      const before = material(stacks, remaining);
+      const buttons = [...html.matchAll(/<button\b([^>]*\bdata-choice="(\d+)"[^>]*)>([\s\S]*?)<\/button>/g)];
+      assert.equal(buttons.length, 2);
+      let safe = 0;
+      for (const [index, [, attrs, code, contents]] of buttons.entries()) {
+        const label = expected.choices[flipped ? 1 - index : index];
+        assert.equal(Number(code), index);
+        assert.ok(attrs.includes('aria-label="' + label + '"'));
+        assert.deepEqual(visibleFaces(contents), [label]);
+        const id = cardId(label);
+        assert.ok(remaining[id] > 0);
+        const after = remaining.slice();
+        after[id]--;
+        const loss = before.ceiling - material(stacks, after).ceiling;
+        assert.equal(loss, before.loss[id]);
+        const feedback = tacticsView(chooseTactic(state, index));
+        if (loss === 0) {
+          safe++;
+          assert.match(feedback, /id="tactic-feedback"[^>]*>Correct</);
+        } else {
+          assert.ok(loss > 0);
+          assert.match(feedback, /id="tactic-feedback"[^>]*>Look again</);
+        }
+        const advice = feedback.match(/id="tactic-feedback"[^>]*>[^<]+<\/h3><p>([^<]+)<\/p>/)[1];
+        assert.ok(!html.includes(advice), "Feedback should appear after the choice");
+      }
+      assert.equal(safe, 1);
     }
   }
 });

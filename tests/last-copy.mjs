@@ -3,9 +3,27 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { evaluate, game, initEngine, recommendedRow, seatGuidelines, start } from "../dist/core.js";
-import { selectionHint } from "../dist/review.js";
+import { pileView, selectionHint } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
+
+test("the live pile shows discarded counts against the starting copies for each rank", () => {
+  const discards = Array(25).fill(0);
+  discards[0] = 1; // Red 1 has already been played.
+  discards[2] = 1; // One of the two Red 3s remains reachable.
+  discards[8] = 2; // Both Yellow 4s are gone.
+  discards[19] = 1; // Blue had a single 5.
+  const html = pileView({ t: [1, 0, 0, 0, 0] }, { discards }, 0);
+  assert.match(html, /Discard pile · 5 cards/);
+  assert.match(html, /<th>Card<\/th><th>Discarded<\/th><th>Status<\/th>/);
+  const rows = [...html.matchAll(/<tr><th>([^<]+)<\/th><td>([^<]+)<\/td><td>([^<]+)<\/td><\/tr>/g)];
+  assert.deepEqual(rows.map(row => row.slice(1)), [
+    ["Red 1", "1 of 3", "Played"],
+    ["Red 3", "1 of 2", "! One copy left"],
+    ["Yellow 4", "2 of 2", "Blocked"],
+    ["Blue 5", "1 of 1", "Blocked"],
+  ]);
+});
 
 // Four complete stacks and the red four give 24. The only scoring card is R5.
 // Construct the public discards by accounting for every physical card in the box.
