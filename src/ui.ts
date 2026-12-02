@@ -243,7 +243,8 @@ function strategyPanel(): string {
     ? "Algorithmic table"
     : "Custom table";
   const rule = game.rules.human
-    ? "A colour clue to the next player means “play the rightmost match.” Every other clue gives information."
+    ? "A colour clue to the next player means “play the rightmost match.”" +
+      (game.rules.numberPlay ? "" : " All other clues give information.")
     : game.rules.coded
     ? "One clue narrows a card in every teammate’s hand. The tutor shows which clues fit the code."
     : game.strategyMode === "algorithm"
@@ -266,6 +267,11 @@ function strategyOptions(): string {
     "</select></label>";
   return '<details class="panel" id="strategy-options"><summary>Table settings</summary>' +
     selector + strategyPanel() +
+    (game.rules.human
+      ? '<div class="rulegrid"><label><input type="checkbox" id="rule-numberPlay" data-change="table-rule" ' +
+        (game.rules.numberPlay ? "checked " : "") + (locked ? "disabled " : "") +
+        '><span><b>Number play clues</b><small>A 2, 3 or 4 clue to the next player asks them to play if it touches exactly one card and that card is outside slot 1 (the leftmost, oldest card). Other number clues give information.</small></span></label></div>'
+      : "") +
     (game.rules.human && !game.ended && !game.pending
       ? '<button id="compare-score" class="btn" data-click="score-move">Compare by score</button>'
       : "") +
@@ -310,8 +316,9 @@ function changeRule(input: HTMLInputElement) {
   if (game.log.length || game.ended) {
     return;
   }
-  game.customGuidelines = true;
   const key = input.id.slice(5);
+  if (key === "numberPlay" && !game.rules.human) return;
+  if (key !== "numberPlay") game.customGuidelines = true;
   if (key === "coded" && input.checked) {
     for (const k of ["single", "newest", "relay", "fives"]) {
       game.rules[k] = false;
@@ -760,7 +767,9 @@ function deal() {
   }
   game.players = +selectElement("players").value;
   if (!game.customGuidelines) {
+    const keepNumberPlay = game.rules.human && game.rules.numberPlay;
     game.rules = seatGuidelines(game.players);
+    if (keepNumberPlay && game.rules.human) game.rules.numberPlay = true;
     game.useSignal = true;
   }
   game.humanCount = +selectElement("humans").value;
