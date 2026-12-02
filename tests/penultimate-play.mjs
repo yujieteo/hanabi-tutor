@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { act, chooseBot, evaluate, game, initEngine, memoryAdvice, score, seatGuidelines, start } from "../dist/core.js";
 
-import { selectionHint } from "../dist/review.js";
+import { selectionHint, whatToLearn } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
 
@@ -68,4 +68,64 @@ test("a sure play unlocks the known Yellow 5 in both feasible hidden hands", () 
     act(chooseBot());
     assert.equal(score(game.s), 17);
   }
+});
+
+function replaySurePlay(slot, swap = false) {
+  reachFinalPair();
+  if (swap) {
+    const hand = game.s.h[game.s.p];
+    [hand[1], hand[2]] = [hand[2], hand[1]];
+    game.cached = null;
+  }
+  const { rows } = evaluate(true);
+  const chosen = rows.find(row => row.a[0] === "play" && row.a[1] === slot);
+  act(chosen.a);
+  const entry = game.log.at(-1);
+  act(chooseBot());
+  return { chosen, entry };
+}
+
+test("replay compares final teammate chances from the original seat's evidence", () => {
+  for (const slot of [1, 3]) {
+    let previous;
+    for (const swap of [false, true]) {
+      const { chosen, entry } = replaySurePlay(slot, swap);
+      assert.equal(entry.s.last, 2);
+      assert.equal(game.s.last, 0);
+      const lesson = whatToLearn(entry, chosen, "focus");
+      assert.match(lesson, /Slot 4 sets up your teammate’s known Yellow 5/);
+      if (slot === 1) {
+        assert.match(lesson, /50% after your play.*100% after playing slot 4/);
+      } else {
+        assert.match(lesson, /100% after your play.*50% after playing slot [23]/);
+      }
+      previous ??= lesson;
+      assert.equal(lesson, previous);
+      assert.doesNotMatch(whatToLearn(entry, chosen, "literal"), /100%/);
+    }
+  }
+});
+
+test("replay gives no teammate percentage without an exact, distinct, spare-fuse comparison", () => {
+  const { entry } = replaySurePlay(1);
+  for (const invalidate of [
+    (e, row) => { row.focusRated = false; },
+    (e, row) => { row.focusExact = false; },
+    e => { for (const r of e.rows) r.focusExact = false; },
+    e => { e.s.f = 1; e.context.s.f = 1; },
+    e => { e.context.rules.human = false; },
+    e => { for (const r of e.rows.filter(r => r.a[0] === "play" && r.playOdds === 1)) r.focus = 16.5; },
+  ]) {
+    const changed = structuredClone(entry);
+    const row = changed.rows.find(r => r.a.join() === changed.a.join());
+    invalidate(changed, row);
+    assert.doesNotMatch(whatToLearn(changed, row, "focus"), /50%|100%/);
+  }
+});
+
+test("the replay names a follow-up only when the teammate knew its face", () => {
+  const { entry, chosen } = replaySurePlay(1);
+  const next = (entry.s.p + 1) % entry.s.h.length;
+  entry.context.possible[next][1] = [4, 9]; // Could be a red or yellow five from the marks.
+  assert.doesNotMatch(whatToLearn(entry, chosen, "focus"), /known Yellow 5/);
 });

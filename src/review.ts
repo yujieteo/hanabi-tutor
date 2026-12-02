@@ -58,10 +58,42 @@ function supportedTempo(row: RatingRow, key: RatingKey) {
     ? evidence : undefined;
 }
 
+function followUpLesson(entry: LogEntry, chosen: RatingRow): string {
+  const state = entry.s;
+  if (state.last !== 2 || state.f < 2 || !entry.context.rules.human) return "";
+  // With a sure first point and a spare fuse, only the final player's point varies.
+  const banked = score(state) + 1;
+  const eligible = (row: RatingRow) => row.a[0] === "play" && row.certainPlay &&
+    row.focusRated && row.focusExact && !row.focusRestriction &&
+    row.focus >= banked - 1e-9 && row.focus <= banked + 1 + 1e-9;
+  if (!eligible(chosen)) return "";
+  const plays = entry.rows.filter(eligible);
+  const better = plays.filter(row => row.focus > chosen.focus + 1e-9);
+  const candidates = better.length ? better : chosen.focusRank === 1
+    ? plays.filter(row => row.focus < chosen.focus - 1e-9) : [];
+  if (!candidates.length) return "";
+  const alternative = candidates.reduce((best, row) => row.focus > best.focus ? row : best);
+  const chanceAfter = (row: RatingRow) => percentChance(Math.max(0, Math.min(1, row.focus - banked)));
+  const stronger = better.length ? alternative : chosen;
+  const faces = entry.context.possible[state.p][stronger.a[1]].filter(card => playable(state, card));
+  const nextSeat = (state.p + 1) % state.h.length;
+  const lead = faces[0];
+  const knownFollowUp = faces.length === 1 && rank(lead) < 5 &&
+    entry.context.possible[nextSeat].some(cards => cards.length === 1 && cards[0] === lead + 1);
+  const setup = knownFollowUp ? " Slot " + (stronger.a[1] + 1) + " sets up your teammate’s known " + name(lead + 1) + "." : "";
+  return "Both plays were sure points." + setup + " With your table’s strategy, your teammate’s chance to score on the final turn was " +
+    chanceAfter(chosen) + " after your play and " + chanceAfter(alternative) + " after playing slot " +
+    (alternative.a[1] + 1) + ".";
+}
+
 export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
   const moveRank = key === "literal" && r.literalRated ? legalRank(r, e.rows, key) : r[`${key}Rank`],
     actual = r[`${key}DealRank`],
     [type, i, p] = e.a;
+  if (type === "play" && key === "focus") {
+    const followUp = followUpLesson(e, r);
+    if (followUp) return followUp;
+  }
   if (type === "discard" && e.s.last === 1) {
     const play = finalScoringPlay(e.s, e.rows, key, key === "literal");
     if (play) {
