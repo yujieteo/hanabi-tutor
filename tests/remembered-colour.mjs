@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import {
+  act, chooseBot, clueMasks, counts, evaluate, falseRememberedColour, game, initEngine,
+  memoryAdvice, over, rank, rememberedColour, score, seatGuidelines, simulate, snapshot, start,
+} from "../dist/core.js";
+
+import { createPersonalPractice } from "../dist/personal-practice.js";
+
+import { compareMoves, rankPair, reviewLessons } from "../dist/review.js";
+
+await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
+const clue = ["color", 0, 2];
+
+function opening(enabled = true) {
+  game.players = 4;
+  game.rules = seatGuidelines(4, "human");
+  if (enabled) game.rules.rememberColour = true;
+  game.useSignal = true;
+  start();
+  const stock = game.s.h.flat().concat(game.s.d);
+  function hand(faces) {
+    return faces.map((id) => {
+      const i = stock.indexOf(id);
+      assert.ok(i >= 0);
+      return stock.splice(i, 1)[0];
+    });
+  }
+  game.s.h = [
+    hand([5, 6, 15, 4]), hand([0, 10, 11, 12]),
+    hand([1, 17, 0, 23]), hand([3, 7, 13, 22]),
+  ];
+  game.s.d = stock;
+}
+function findRow(move, run = false) {
+  return evaluate(run).rows.find(({ a }) => a.join() === move.join());
+}
+test("a distant colour names the rank at clue time without signalling the intervening seat", () => {
+  opening();
+  assert.deepEqual(rememberedColour(clue, game.s), { slot: 2, card: 0 });
+  assert.equal(findRow(clue).playSignal, true);
+  act(clue);
+  assert.deepEqual(game.possible[2][2], [0]);
+  assert.deepEqual(game.literalPossible[2][2], [0, 1, 2, 3, 4]);
+  assert.deepEqual(game.possible[2][0], [0, 1, 2, 3, 4]);
+  assert.deepEqual(game.notes[2][2], [0, null]);
+  assert.equal(game.lastSignal, null);
+  const interveningTurn = snapshot();
+  act(["rank", 5, 0]);
+  const play = ["play", 2], row = findRow(play);
+  assert.equal(row.playOdds, 1);
+  assert.ok(row.literalPlayOdds < 1);
+  assert.deepEqual(memoryAdvice().a, play);
+  assert.deepEqual(chooseBot(), play);
+  act(play);
+  assert.deepEqual(interveningTurn.possible[2][2], [0]);
+  assert.deepEqual(game.log[2].context.possible[2][2], [0]);
+  assert.equal(game.s.t[0], 1);
+  assert.notDeepEqual(game.possible[2][2], [0]);
+});
+
+test("a promised red one stays a red one after another player scores it", () => {
+  opening();
+  act(clue);
+  act(["play", 0]);
+  assert.deepEqual(game.possible[2][2], [0]);
+  const row = findRow(["play", 2]);
+  assert.equal(row.playOdds, 0);
+  assert.ok(row.literalPlayOdds > 0);
+  assert.notDeepEqual(chooseBot(), ["play", 2]);
+});
+
+test("only the giver checks the actual rank; a false promise cannot mutate the game", () => {
+  opening();
+  const witness = rememberedColour(clue, game.s);
+  [game.s.h[2][0], game.s.h[2][2]] = [game.s.h[2][2], game.s.h[2][0]];
+  assert.deepEqual(rememberedColour(clue, game.s), witness);
+  assert.equal(falseRememberedColour(clue, game.s), true);
+  const before = snapshot();
+  assert.throws(() => act(clue), /newest touched card/);
+  assert.deepEqual(snapshot(), before);
+  assert.equal(game.log.length, 0);
+  const row = findRow(clue, true);
+  assert.match(row.focusRestriction, /promises/);
+  assert.equal(row.focusDealRank, null);
+  assert.equal(row.focusRank, null);
+  assert.equal(row.literalRestriction, "");
+  assert.ok(row.literalDealRank >= 1);
+  game.s.t[0] = 5;
+  assert.equal(falseRememberedColour(clue, game.s), true);
+});
+
+test("the default, two-player table, non-human policy and literal view keep their original clue meaning", () => {
+  opening(false);
+  act(clue);
+  assert.deepEqual(game.possible[2], game.literalPossible[2]);
+  const board = game.log[0].s;
+  assert.equal(rememberedColour(clue, board, { rememberColour: true }), null);
+  const twoPlayer = { ...board, h: board.h.slice(0, 2) };
+  assert.equal(rememberedColour(["color", 0, 1], twoPlayer, { human: true, rememberColour: true }), null);
+  opening();
+  game.useSignal = false;
+  act(clue);
+  assert.deepEqual(game.possible[2], game.literalPossible[2]);
+});
+
+test("next-seat promises still signal their holder immediately when combined with number plays", () => {
+  opening();
+  game.rules.numberPlay = true;
+  act(["color", 0, 1]);
+  assert.equal(game.lastSignal, 0);
+  assert.deepEqual(game.possible[1][0], [0]);
+  assert.deepEqual(chooseBot(), ["play", 0]);
+});
+
+for (const players of [3, 4, 5]) {
+  test(`the ${players}-player rollout and live bots finish the same remembered-colour deal`, () => {
+    game.players = players;
+    game.rules = { ...seatGuidelines(players, "human"), rememberColour: true };
+    game.useSignal = true;
+    const original = Math.random;
+    let seed = 1249918319 + players * 271;
+    try {
+      Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+      start();
+    } finally {
+      Math.random = original;
+    }
+    const expected = simulate(
+      { h: game.s.h, d: game.s.d.toReversed() }, clueMasks(game.possible),
+      Array.from({ length: 25 }, (_, id) => counts[rank(id)]), chooseBot(), true, -1,
+    );
+    let distant = 0;
+    while (!over(game.s)) {
+      const a = chooseBot();
+      if (rememberedColour(a, game.s) && a[2] !== (game.s.p + 1) % players) distant++;
+      assert.equal(falseRememberedColour(a, game.s), false);
+      act(a);
+    }
+    assert.ok(distant > 0);
+    assert.equal(score(game.s), expected);
+  });
+}
+
+test("the literal comparison matches a literal-only replay after an identity was remembered", () => {
+  opening();
+  act(clue);
+  act(["rank", 5, 0]);
+  const agreed = evaluate(true).rows;
+  game.rules.rememberColour = false;
+  game.possible = structuredClone(game.literalPossible);
+  game.cached = null;
+  const literal = evaluate(true).rows;
+  for (const [i, row] of agreed.entries()) {
+    assert.equal(row.literalPlayOdds, literal[i].playOdds);
+    for (const key of ["literal", "literalRank", "literalDeal", "literalDealRank", "literalCopyRisk"]) {
+      assert.equal(row[key], literal[i][key]);
+    }
+  }
+});
+
+test("a replay discard exercise keeps the recipient's public remembered rank", () => {
+  opening();
+  // The recipient had already identified their White 5.
+  const index = game.s.d.indexOf(24);
+  [game.s.h[2][3], game.s.d[index]] = [game.s.d[index], game.s.h[2][3]];
+  game.possible[2][3] = [24];
+  game.literalPossible[2][3] = [24];
+  act(clue);
+  act(["play", 0]);
+  const exercise = createPersonalPractice([{ context: snapshot() }], 2);
+  assert.deepEqual(exercise.cards.map(({ slot, possibilities, risk }) =>
+    [slot, possibilities, risk]), [[3, [0], 0], [4, [24], 1]]);
+});
+
+test("discard review ranks compare truthful moves, while the literal lens keeps every clue", () => {
+  opening();
+  game.s.k = 7;
+  const rows = evaluate(true).rows;
+  const discard = rows.find((row) => row.a[0] === "discard");
+  const entry = { a: discard.a, s: game.s, rows, context: snapshot() };
+  const truthful = rows.filter((row) => !falseRememberedColour(row.a, game.s));
+  assert.ok(truthful.length < rows.length);
+  for (const [key, pool] of [["focus", truthful], ["literal", rows]]) {
+    const rank = 1 + pool.filter((row) => row[key] > discard[key] + 1e-9).length;
+    const place = "#" + rank + " of " + pool.length + " legal moves";
+    assert.ok(rankPair(discard, rows, true, key).includes(place));
+    assert.ok(reviewLessons(entry, discard, key).includes(place));
+    assert.equal(compareMoves(entry, key).split("<tr><td>").length - 1, pool.length);
+  }
+});
