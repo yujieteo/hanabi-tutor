@@ -5,7 +5,7 @@ import { test } from "node:test";
 import {
   act, chooseBot, evaluate, game, initEngine, label, score, seatGuidelines, snapshot, start,
 } from "../dist/core.js";
-import { compareMoves, copyEvent, oddsText, rankPair, reviewLessons, selectionHint, whatToLearn } from "../dist/review.js";
+import { compareMoves, copyEvent, eventMarker, pileView, scoreBreakdown, oddsText, rankPair, reviewLessons, selectionHint, whatToLearn } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
 
@@ -246,7 +246,7 @@ test("literal replay compares the same legal moves regardless of action or table
       assert.ok(preview.includes(rank));
       assert.ok(preview.includes("In hindsight</small><b>—</b>"));
       const lesson = whatToLearn(entry, row, "literal");
-      assert.match(lesson, after === 1 ? /ranked first after the reveal/ : /play cost a fuse/i);
+      assert.match(lesson, after === 1 ? /ranked first after the reveal/ : /miss used the last fuse/i);
       assert.ok(row.focusRestriction);
       assert.ok(compareMoves(entry, "focus").includes("<td>" + label(state, row.a) + "</td><td>Outside policy</td>"));
       assert.ok(rankPair(row, rows, true, "focus", human).includes("outside policy"));
@@ -329,4 +329,31 @@ test("swapping a legal hidden face preserves one-fuse warnings for a coin flip, 
   [game.s.d[deckSlot], game.s.h[0][3]] = [game.s.h[0][3], game.s.d[deckSlot]];
   game.cached = null;
   assert.deepEqual(warnings(), before);
+});
+
+test("a missed last-copy play on the final turn costs a fuse without a second points penalty", () => {
+  for (const fuses of [1, 3]) {
+    replayToFinal(84);
+    const state = game.s;
+    assert.equal(score(state), 18);
+    assert.equal(state.h[state.p][2], 9); // Yellow 5 with Yellow built to 2.
+    state.f = fuses;
+    game.cached = null;
+    const before = pileView(state, game, game.log.length).split("</summary>")[0];
+    const chosen = evaluate(true).rows.find(row => row.a.join() === "play,2");
+    act(chosen.a);
+    const entry = game.log.at(-1);
+    assert.equal(copyEvent(entry).loss, 1);
+    assert.equal(score(game.s), fuses === 1 ? 0 : 18);
+    const summary = pileView(game.s, game, game.log.length).split("</summary>")[0];
+    assert.equal(summary.split(" · ").at(-1), before.split(" · ").at(-1));
+    assert.match(eventMarker(entry), fuses === 1 ? /last fuse used/ : /spare fuse used/);
+    assert.match(scoreBreakdown(), /before the missed play ended the game/);
+    assert.doesNotMatch(scoreBreakdown(), /Turn 73 · [^<]*Yellow 5/);
+    for (const key of ["literal", "focus"]) {
+      const text = whatToLearn(entry, chosen, key);
+      assert.match(text, /chance to score/);
+      assert.match(text, fuses === 1 ? /reset the score to zero/ : /finished on 18\/25/);
+    }
+  }
 });
