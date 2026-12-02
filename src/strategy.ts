@@ -112,7 +112,7 @@ function humanClue(w: Simulation, ready: number): HumanClue | null {
             newPlays++;
           }
         }
-        const signal = type === "color" && offset === 1;
+        const signal = conventionSlot([type, value, p], w) >= 0;
         const focus = hand[newest];
         if (signal) {
           if (!playable(w, focus)) continue;
@@ -132,8 +132,10 @@ function humanClue(w: Simulation, ready: number): HumanClue | null {
           Math.min(marks, 3) - offset / n;
         if (best && priority <= best.value) continue;
         const reason = newPlays > 1 ? "One clue sets up more than one scoring card." :
+          signal ? (type === "rank"
+            ? "This number clues a single card outside the oldest slot. Your next teammate can play it."
+            : "Your next teammate can play the newest card of this colour.") :
           save || saveFive ? "Mark the last copy before its holder might discard it." :
-          signal ? "Your next teammate can play the newest card of this colour." :
           "This clue lets a teammate identify a scoring card.";
         best = { action: [type, value, p], value: priority, reason };
       }
@@ -184,7 +186,7 @@ export function memoryMove(
     if (rank(c) <= w.t[suit(c)] || rank(c) > w.tops[suit(c)]) spent |= 1 << c;
   }
   if (w.signal >= 0 && (own[w.signal] & unseen & ready)) {
-    return result(["play", w.signal], "Play the newest card touched by the last colour clue.");
+    return result(["play", w.signal], "The last clue asked you to play this card.");
   }
   const end = w.last >= 1 ? endPlayOdds(copies, own, ready) : null;
   const certain = own.findIndex((m, i) =>
@@ -220,6 +222,8 @@ export function memoryMove(
       for (let i = 0; i < w.h[p].length; i++) {
         const c = w.h[p][i], r = rank(c);
         if (!(w.know[p][i] & live & ~rankMasks[r])) continue;
+        const request = conventionSlot(["rank", r, p], w);
+        if (request >= 0 && !playable(w, w.h[p][request])) continue;
         const value = 2 * Number(w.loss[c] > 0) + Number(playable(w, c));
         if (value > bestValue) {
           bestValue = value;

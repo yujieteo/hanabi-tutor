@@ -279,7 +279,7 @@ export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = tru
   if (human && humanMove) {
     if (humanMove[0] === "play" && humanMove[1] === game.lastSignal &&
       (action !== "play" || value !== game.lastSignal)) {
-      return "What did the last colour clue ask you to do?";
+      return "What did the last play clue ask you to do?";
     }
     if (action === "play") {
       if (playOdds === undefined || playOdds >= 1 - 1e-10) return "";
@@ -294,6 +294,7 @@ export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = tru
     if (seat !== undefined) {
       const focus = conventionSlot(row.a, game.s);
       if (focus >= 0 && !playable(game.s, game.s.h[seat][focus])) {
+        if (action === "rank") return "Check the only match against the stacks. Would this number clue ask for a play?";
         return "Check the rightmost match against the stacks. That is the card this clue asks for.";
       }
       if (game.s.last >= 0 && (seat - game.s.p + game.players) % game.players >= game.s.last) {
@@ -304,8 +305,10 @@ export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = tru
     if (humanMove[0] === "play") return game.s.last === 1 && game.s.f > 1
       ? "This is the last turn. Could a spare fuse give the team one more point?"
       : "Check whether your clues already guarantee a scoring play.";
-    if (humanMove[0] === "color" && conventionSlot(humanMove, game.s) >= 0) {
-      return "Could a colour clue set up a play for the next teammate?";
+    if (conventionSlot(humanMove, game.s) >= 0) {
+      return humanMove[0] === "rank"
+        ? "Could a single number match set up a play for the next teammate?"
+        : "Could a colour clue set up a play for the next teammate?";
     }
     return "";
   }
