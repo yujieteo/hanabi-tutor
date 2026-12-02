@@ -75,6 +75,13 @@ test("a promised red one stays a red one after another player scores it", () => 
   act(["play", 0]);
   assert.deepEqual(game.possible[2][2], [0]);
   const row = findRow(["play", 2]);
+  const ctx = snapshot();
+  const rowHtml = cardRow(game.s, 2, ctx, 2, false);
+  assert.match(rowHtml, /Rank from agreement · Already built/);
+  // Even a highlighted signal in review cannot make an already built rank playable.
+  const replay = cardRow(game.s, 2, { ...ctx, lastSignal: 2 }, 2, true);
+  assert.match(replay, /Already built/);
+  assert.doesNotMatch(replay, /Play now/);
   assert.equal(row.playOdds, 0);
   assert.ok(row.literalPlayOdds > 0);
   assert.notDeepEqual(chooseBot(), ["play", 2]);
@@ -218,4 +225,46 @@ test("replay asks for the rank promised on turn 24 before revealing the spent ca
   assert.match(practiceView(exercise), /turn 24, this was the rightmost White match/);
   assert.doesNotMatch(practiceView(exercise), /White 1/);
   assert.match(practiceView(commitPractice(choosePracticeCard(exercise, 4))), /White 1 is already on its stack/);
+});
+
+test("both three-player lesson outcomes preserve the same rank promised on deal 49955", t => {
+  const rules = { ...seatGuidelines(3, "human"), rememberColour: true };
+  let seed = 49955;
+  t.mock.method(Math, "random", () =>
+    ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32));
+  for (const middleCard of [1, 16]) { // Red 2 or Blue 2
+    seed = 49955;
+    game.players = 3;
+    game.rules = rules;
+    game.strategyMode = "human";
+    game.useSignal = true;
+    start();
+    act(["play", 1]); // Giver plays Red 1.
+    act(["play", 2]); // Middle player plays Blue 1.
+    act(["rank", 3, 0]); // Recipient gives the giver a legal rank clue.
+    assert.deepEqual(game.s.t, [1, 0, 0, 1, 0]);
+    assert.deepEqual(game.s.h[2].map(id => id < 5), [true, false, true, false, false]);
+    assert.deepEqual(rememberedColour(clue, game.s), { slot: 2, card: 1 });
+    assert.equal(falseRememberedColour(clue, game.s), false);
+    act(clue);
+    assert.deepEqual(game.possible[2][2], [1]);
+    const middleSlot = game.s.h[1].indexOf(middleCard);
+    assert.ok(middleSlot >= 0);
+    act(["play", middleSlot]);
+    assert.equal(game.s.p, 2);
+    assert.deepEqual(game.possible[2][2], [1]);
+    assert.deepEqual(game.literalPossible[2][2], [0, 1, 2, 3, 4]);
+    const beforeScore = score(game.s), beforeClues = game.s.k, beforeFuses = game.s.f;
+    assert.equal(findRow(["play", 2]).playOdds, Number(middleCard === 16));
+    if (middleCard === 1) {
+      assert.ok(beforeClues < 8);
+      act(["discard", 2]);
+      assert.equal(game.s.k, beforeClues + 1);
+      assert.equal(score(game.s), beforeScore);
+    } else {
+      act(["play", 2]);
+      assert.equal(score(game.s), beforeScore + 1);
+    }
+    assert.equal(game.s.f, beforeFuses);
+  }
 });

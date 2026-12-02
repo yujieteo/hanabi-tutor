@@ -138,7 +138,8 @@ export function cardRow(
         : cols.map((v) => suits[v][0]).join("/");
       const ranks = nums.join("/");
       const signalled = game.useSignal && p === b.p && ctx.lastSignal === i &&
-        (!own || own.own[i].some((weight, card) => weight > 0 && playable(b, card)));
+        (own ? own.own[i].some((weight, card) => weight > 0 && playable(b, card)) :
+          allowed.some(id => playable(b, id)));
       const discardRisk = own?.risk[i];
       const critical = hidden
         ? (discardRisk?.prob ?? 0) >= 1 - 1e-10
@@ -152,7 +153,7 @@ export function cardRow(
       const keep = b.last !== 1 && game.useSignal && game.rules.fives && nums.length === 1 && nums[0] === 5;
       const status = [
         signalled ? "Play now" : playSecond ? "Play second" : "",
-        !signalled && !playSecond && ready ? "Ready" : spent ? "Spent" : keep ? "Keep" : "",
+        !signalled && !playSecond && ready ? "Ready" : spent ? "Already built" : keep ? "Keep" : "",
       ].filter(Boolean);
       // A face describes the actual card; the strip describes its holder's clues.
       // On one's own cards, the face already shows every fully known attribute.

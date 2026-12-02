@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { counts, material, rank, suits } from "../dist/cards.js";
 import { shade } from "../dist/table.js";
 import { initEngine, next, over, score } from "../dist/engine.js";
-import { chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, leaveEndgame, tacticsView } from "../dist/tactics.js";
+import { chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, leaveEndgame, startRememberedColour, leaveRememberedColour, tacticsView } from "../dist/tactics.js";
 
 // Expected actions come from the stacks, public copy counts and table agreement
 // in each position. Match the card or clue so button order can change.
@@ -841,5 +841,41 @@ test("a receiver sees only the clue and its nonmatches before and after grading"
     assert.match(feedback, /agreement/i);
     assert.match(feedback, /clue.*colour|colour.*clue/i);
     assert.equal(nextTactic(correct).hand, 1);
+  }
+});
+
+test("the optional remembered-colour check unlocks after reading the guided clue", () => {
+  for (const flipped of [true, false]) {
+    const guided = initialTactics(JSON.stringify({ level: 3, hand: 0, choice: null, flipped }));
+    const solved = chooseTactic(guided, option(guided, "Slot 3"));
+    for (const locked of [guided, chooseTactic(guided, option(guided, "Slot 1")), nextTactic(solved)]) {
+      assert.equal(startRememberedColour(locked), locked);
+      assert.doesNotMatch(tacticsView(locked), /data-click="tactic-remember"/);
+    }
+    assert.match(tacticsView(solved), /data-click="tactic-remember"/);
+    const afterGuide = nextTactic(solved);
+    assert.deepEqual([afterGuide.level, afterGuide.hand], [3, 1]);
+    let drill = resume(startRememberedColour(solved));
+    for (const [i, answer] of ["Discard slot 3", "Play slot 3"].entries()) {
+      assert.deepEqual([drill.level, drill.hand, drill.choice], [3, 4 + i, null]);
+      assert.deepEqual(nextTactic(drill), drill);
+      assert.match(tacticsView(drill), /data-click="tactic-remember-back"/);
+      const exit = leaveRememberedColour(drill);
+      assert.deepEqual([exit.level, exit.hand, exit.choice], [3, 1, null]);
+      const correct = option(drill, answer);
+      const mistake = resume(chooseTactic(drill, 1 - correct));
+      assert.match(tacticsView(mistake), />Look again</);
+      drill = resume(nextTactic(mistake));
+      assert.equal(drill.hand, 4 + i);
+      const passed = resume(chooseTactic(drill, option(drill, answer)));
+      assert.match(tacticsView(passed), />Correct</);
+      drill = resume(nextTactic(passed));
+    }
+    assert.deepEqual([drill.level, drill.hand, drill.choice], [3, 1, null]);
+  }
+  for (const level of [0, 1, 2, 4, 5]) {
+    const restored = initialTactics(JSON.stringify({ level, hand: 4, choice: null }));
+    assert.equal(restored.level, 0);
+    assert.equal(restored.hand, 0);
   }
 });
