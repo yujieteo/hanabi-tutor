@@ -470,9 +470,13 @@ export function initialTactics(saved?: string | null): TacticsState {
   return freshHand({ level: 0, missed: [], reviewing: false, endgameActive: false, endgameCompleted: false, fuseActive: false, fuseCompleted: false }, 0);
 }
 
-export type ReplayTactic = 0 | 2 | 4;
+export type ReplayTactic = 0 | 2 | 4 | "last-fuse";
 
 export function startReplayTactic(skill: ReplayTactic): TacticsState {
+  if (skill === "last-fuse") return freshHand({
+    level: tactics.length, reviewing: false, missed: [], endgameActive: false,
+    endgameCompleted: true, fuseActive: true, fuseCompleted: false,
+  }, 0);
   return freshHand({
     level: tactics.length, reviewing: true, missed: [skill], endgameActive: false,
     endgameCompleted: false, fuseActive: false, fuseCompleted: false,
@@ -698,7 +702,7 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
       '</p>' + playedExample + (correct && replayTurn !== undefined ? '' :
         '<button class="btn primary" data-click="tactic-next">' + next + '</button>') + setup + '</div>';
   }
-  const back = counting ? (state.hand === firstTurnCountHand || !isCorrect(state, hand) ?
+  const back = replayTurn !== undefined ? '' : counting ? (state.hand === firstTurnCountHand || !isCorrect(state, hand) ?
     '<button class="btn" data-click="tactic-turn-count-back">Back to endgame check</button>' : '') : remembering && !(state.hand > firstRememberedHand && isCorrect(state, hand)) ? '<button class="btn" data-click="tactic-remember-back">Back to clue practice</button>' : inExtension(state) ? '<button class="btn" data-click="tactic-endgame-back">Back to tactics</button>' : '';
   const facts = hand.facts && hand.choiceFaces ? hand.facts.replace(/(Red|Yellow|Green|Blue|White) ([1-5])\b/g, "$1&nbsp;$2") : hand.facts;
   const copyFacts = hand.showUnseenCopies

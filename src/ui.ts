@@ -926,8 +926,8 @@ function connectControls(): void {
   const handlers: Record<string, Handler> = {
     "practice-open": () => openPractice("discard"),
     "review-tactic"(el) {
-      const skill = Number(el.dataset.skill);
-      if (skill === 0 || skill === 2 || skill === 4) openPractice("tactics", skill);
+      const skill = el.dataset.skill === "last-fuse" ? "last-fuse" : Number(el.dataset.skill);
+      if (skill === "last-fuse" || skill === 0 || skill === 2 || skill === 4) openPractice("tactics", skill);
     },
     "tactic-open": () => openPractice("tactics"),
     "tactic-close": closePractice,
