@@ -26,10 +26,38 @@ import {
   suits,
   who,
 } from "./core.js";
+/** A final discard banks the current score. Its opportunity cost is exact
+ * before the ratings worker runs, using the acting seat's public odds. */
+function finalScoringPlay(state: GameState, rows: readonly RatingRow[], key: RatingKey) {
+  if (state.last !== 1) return null;
+  const banked = score(state);
+  let best: { slot: number; odds: number; gain: number } | null = null;
+  for (const row of rows) {
+    if (row.a[0] !== "play" || row[`${key}Restriction`]) continue;
+    const odds = key === "literal" ? row.literalPlayOdds ?? row.playOdds
+      : row.signalPlayOdds ?? row.playOdds;
+    if (odds === undefined) continue;
+    const gain = state.f === 1 ? odds * (banked + 1) - banked : odds;
+    if (gain > (best?.gain ?? 0) + 1e-9) best = { slot: row.a[1], odds, gain };
+  }
+  return best;
+}
+
 export function whatToLearn(e: LogEntry, r: RatingRow, key: RatingKey) {
   const moveRank = r[`${key}Rank`],
     actual = r[`${key}DealRank`],
     [type, i, p] = e.a;
+  if (type === "discard" && e.s.last === 1) {
+    const play = finalScoringPlay(e.s, e.rows, key);
+    if (play) {
+      const safety = r[`${key}CopyRisk`] === 0 ? " Your clues ruled out losing a needed last copy." : "";
+      return "Discarding ended the game at " + score(e.s) + "." + safety +
+        " Before the reveal, slot " + (play.slot + 1) + " had a " + percentChance(play.odds) +
+        " chance to score. " + (Math.abs(play.gain - 1) < 1e-9
+          ? "Playing it would have earned one more point."
+          : "Playing it was worth " + pointAmount(play.gain) + " more points on average.");
+    }
+  }
   if (type === "discard" && r[`${key}Rated`]) {
     const remaining = e.context.discards.map((count, card) =>
       counts[rank(card)] - count - Number(rank(card) <= e.s.t[suit(card)]));
@@ -224,24 +252,43 @@ export function scoreBreakdown() {
     }
   }
   const finalIndex = game.log.findIndex((e) => e.s.last >= 0);
+  // Practice can stop immediately after the last card is drawn, before that
+  // position appears as the start of a logged turn.
+  const finalStart = finalIndex >= 0 ? game.log[finalIndex].s :
+    game.s.last > 0 && !over(game.s) ? game.s : null;
   let clockNote = "";
-  if (finalIndex >= 0) {
-    const entry = game.log[finalIndex], b = entry.s;
-    const rem = entry.context.discards.map((n, c) =>
-      counts[rank(c)] - n - Number(rank(c) <= b.t[suit(c)])
-    );
-    const cap = material(b.t, rem).ceiling,
-      points = score(b),
-      upper = Math.min(cap, points + b.last);
-    clockNote = "<details><summary>Final draw</summary><p>" + points + " points, " +
-      b.last +
-      " turns left. Maximum finish then: " + upper +
-      "/25.</p></details>";
+  if (finalStart) {
+    const maximum = best(finalStart);
+    let detail = "";
+    if (finalIndex >= 0) {
+      let previous = maximum;
+      for (let i = finalIndex; i < game.log.length; i++) {
+        const after = game.log[i + 1]?.s ?? game.s;
+        const following = best(after);
+        if (following < previous) {
+          detail = '<p><button class="reviewlink" data-click="jump-turn" data-turn="' +
+            i + '">Turn ' + (i + 1) + '</button> was the first move that lowered ' +
+            'this hindsight maximum, from ' + previous + ' to ' + following + '.</p>';
+          break;
+        }
+        previous = following;
+      }
+    }
+    if (!detail && over(game.s) && score(game.s) === maximum) {
+      detail = "<p>The team reached that score.</p>";
+    } else if (!detail && !over(game.s)) {
+      detail = "<p>That finish was still possible when practice stopped.</p>";
+    }
+    clockNote = "<details><summary>Final draw</summary><p>" + score(finalStart) +
+      " points built with " + finalStart.last + " turns left. With all hands revealed " +
+      "and each player acting in seat order, the highest possible finish was " +
+      maximum + "/25.</p>" + detail + "</details>";
   }
   return '<section class="panel"><h2>Team score · ' + score(game.s) +
     "/25</h2><p>" + built + " points built · " +
     (25 - ceiling) + " points lost with last copies · " + (ceiling - built) +
-    " reachable points unbuilt " +
+    (ceiling - built === 1 ? " unbuilt point still had" : " unbuilt points still had") +
+    " the copies needed " +
     (over(game.s) ? "when the game ended." : "when practice stopped.") +
     (game.s.f === 0
       ? " The third blown fuse reset the score to zero."
@@ -270,6 +317,14 @@ export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = tru
     if (preferred?.focusRated && !row.focusRestriction && row.focus >= preferred.focus) return "";
   }
   if (action === "discard") {
+    if (game.s.last === 1) {
+      const play = finalScoringPlay(game.s, evaluate().rows, key);
+      if (play) return play.odds >= 1 - 1e-10
+        ? "This is the last turn. Can your clues identify a certain point before you discard?"
+        : game.s.f > 1
+        ? "This is the last turn. Could a spare fuse give the team another point?"
+        : "This is the last turn. Compare the chance of gaining a point with the risk of losing the current score.";
+    }
     if (finalPlan) {
       return finalPlan === "shot"
         ? "Two turns remain with three fuses. Could you take a scoring chance before passing?"

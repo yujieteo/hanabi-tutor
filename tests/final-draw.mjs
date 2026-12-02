@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { counts, game, initEngine, moves, next, over, rank, score, suit } from "../dist/core.js";
+import { best, scoreBreakdown } from "../dist/review.js";
+
+await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
+
+// Final draws from three-player deals 36906330 and 37110314, respectively.
+const forced = {
+  p: 0, h: [[20, 2, 5, 3, 20], [4, 1, 0, 6, 24], [18, 3, 21, 15, 8]],
+  d: [], t: [1, 5, 5, 5, 4], k: 1, f: 3, last: 3,
+};
+const recoverable = {
+  p: 2, h: [[19, 16, 1, 20, 14], [23, 15, 10, 18, 10], [13, 7, 3, 15, 11]],
+  d: [], t: [5, 5, 4, 3, 5], k: 0, f: 3, last: 3,
+};
+function pile(board) {
+  const visible = board.h.flat().concat(board.d);
+  return Array.from({ length: 25 }, (_, id) => counts[rank(id)] -
+    Number(rank(id) <= board.t[suit(id)]) - visible.filter((card) => card === id).length);
+}
+function review(start, actions) {
+  game.players = start.h.length;
+  game.log = [];
+  let s = start;
+  for (const a of actions) {
+    game.log.push({ s, a, rows: [], context: { discards: pile(s), useSignal: false } });
+    s = next(s, a);
+  }
+  game.s = s;
+  game.discards = pile(s);
+  return scoreBreakdown();
+}
+function exhaustive(s) {
+  return over(s) ? score(s) : Math.max(...moves(s).map((a) => exhaustive(next(s, a))));
+}
+
+test("seat order limits the final draw even when every move preserves its exact maximum", () => {
+  assert.equal(exhaustive(forced), 21);
+  assert.equal(best(forced), 21);
+  const text = review(forced, [["color", 4, 1], ["play", 4], ["discard", 2]]);
+  assert.match(text, /highest possible finish was 21\/25/);
+  assert.match(text, /team reached that score/);
+  assert.doesNotMatch(text, /first move that lowered/);
+});
+
+test("the hindsight link points to the first move that reduced the achievable finish", () => {
+  assert.equal(exhaustive(recoverable), 24);
+  const text = review(recoverable, [["discard", 0], ["color", 3, 1], ["play", 3]]);
+  assert.match(text, /Team score · 23\/25/);
+  assert.match(text, /highest possible finish was 24\/25/);
+  assert.match(text, /data-turn="1">Turn 2<\/button>.*hindsight maximum, from 24 to 23/);
+});
+
+test("practice may stop before the final draw, exactly on it, or during the last round", () => {
+  const early = { ...forced, d: [0], last: -1 };
+  assert.doesNotMatch(review(early, []), /<summary>Final draw/);
+  for (const actions of [[], [["color", 4, 1]]]) {
+    const text = review(forced, actions);
+    assert.match(text, /highest possible finish was 21\/25/);
+    assert.match(text, /still possible when practice stopped/);
+    assert.doesNotMatch(text, /team reached that score/);
+  }
+});
+
+test("a final fuse loss ends the game immediately and can erase previously built points", () => {
+  const text = review({ ...forced, f: 1 }, [["play", 0]]);
+  assert.match(text, /Team score · 0\/25/);
+  assert.match(text, /20 points built/);
+  assert.match(text, /third blown fuse reset the score to zero/);
+  assert.match(text, /Turn 1<\/button>.*hindsight maximum, from 21 to 0/);
+});

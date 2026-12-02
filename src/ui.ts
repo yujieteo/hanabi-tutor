@@ -706,15 +706,7 @@ function render() {
         key === "literal" && row.literalDetail ? row.literalDetail : row.detail) +
       "</p>" + compareMoves(e, key) + "</section>";
     if (b.d.length <= 3) {
-      const vals = moves(b).map((a) =>
-          best(next(b, a))
-        ),
-        max = Math.max(...vals);
-      html += '<details class="panel"><summary>Perfect-play endgame · ' + max +
-        "/25 reachable</summary><p>With every card known and unrestricted perfect play:</p>" +
-        moves(b).filter((_, i) => vals[i] === max).map((a) => label(b, a)).join(
-          " · ",
-        ) + "</details>";
+      html += '<details class="panel" id="perfect-endgame"><summary>Perfect-play endgame</summary></details>';
     }
   }
   if (game.log.length && !game.ended) {
@@ -737,6 +729,19 @@ function render() {
       '/25</p><button class="btn" data-click="restart">New game</button>'
     : "";
   root.innerHTML = html;
+  const endgame = root.querySelector<HTMLDetailsElement>("#perfect-endgame");
+  if (endgame) {
+    endgame.addEventListener("toggle", () => {
+      if (!endgame.open || endgame.childElementCount > 1) return;
+      const legal = moves(b), values = legal.map((a) => best(next(b, a)));
+      const maximum = Math.max(...values);
+      const leaders = legal.filter((_, i) => values[i] === maximum);
+      const result = document.createElement("p");
+      result.textContent = "With every hand and draw known, these moves can finish at " +
+        maximum + "/25. " + leaders.map((a) => label(b, a)).join(" · ");
+      endgame.append(result);
+    });
+  }
   if (openBefore) {
     for (const el of root.querySelectorAll("details")) {
       const title = el.firstElementChild?.textContent;
