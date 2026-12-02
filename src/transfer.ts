@@ -224,7 +224,9 @@ function reviewBoard(hand: ReviewHand): string {
       "</td><td>" + (gone.join(", ") || "None") + "</td></tr>",
     ];
   });
-  return "<table><caption>Public cards before the move</caption><thead><tr><th>Colour</th><th>Stack</th><th>Discarded (rank × copies)</th></tr></thead><tbody>" +
+  const rule = hand.cards.some(card => card.clue)
+    ? "<p>Your table agreed that the rightmost colour match was the next rank at the time of the clue.</p>" : "";
+  return rule + "<table><caption>Public cards before the move</caption><thead><tr><th>Colour</th><th>Stack</th><th>Discarded (rank × copies)</th></tr></thead><tbody>" +
     rows.join("") +
     "</tbody></table><p>Each colour starts with three 1s, two each of 2–4, and one 5.</p>";
 }
@@ -270,7 +272,11 @@ export function practiceView(state: PracticeState): string {
   const cards = choices.map((slot) => {
     const card = deal.cards.find((v) => v.slot === slot);
     const title = slot === "keep" ? "Keep slot 1" : "Discard slot " + slot;
-    const faces = card ? card.possibilities.map(name).join(" or ") : "";
+    const clue = !state.committed && review?.cards.find(v => v.slot === slot)?.clue;
+    const faces = clue
+      ? "On turn " + clue.turn + ", this was the rightmost " + suits[clue.colour] +
+        " match. The stack " + (clue.height ? "was at " + clue.height : "was empty") + "."
+      : card ? card.possibilities.map(name).join(" or ") : "";
     const note = introductory && first
       ? ""
       : (card && card.possibilities.length > 1

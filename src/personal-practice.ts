@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { counts, material, name, rank, suit, suits } from "./cards.js";
-import { remembersColour } from "./conventions.js";
+import { rememberedColour, remembersColour } from "./conventions.js";
 import { distribution } from "./probability.js";
 import type { LogEntry } from "./types.js";
 
@@ -10,6 +10,7 @@ interface PracticeCard {
   losses: number[];
   risk: number;
   expectedLoss: number;
+  clue?: { turn: number; colour: number; height: number };
   explanation: string;
 }
 
@@ -21,6 +22,24 @@ export interface PersonalPracticeCase {
   discards: number[];
   safeSlot: number;
   cards: PracticeCard[];
+}
+
+// Walk the slot back through draws so a replacement never inherits a clue.
+function clueForCard(log: readonly LogEntry[], index: number, seat: number, slot: number, id: number): PracticeCard["clue"] {
+  for (let i = index - 1; i >= 0; i--) {
+    const { a, context } = log[i];
+    const board = context.s;
+    if (a[0] === "color" && a[2] === seat && context.useSignal) {
+      const mark = rememberedColour(a, board, context.rules);
+      if (mark?.slot === slot && mark.card === id) {
+        return { turn: i + 1, colour: a[1], height: board.t[a[1]] };
+      }
+    }
+    if (board.p === seat && (a[0] === "play" || a[0] === "discard")) {
+      if (board.d.length && slot === board.h[seat].length - 1) break;
+      if (slot >= a[1]) slot++;
+    }
+  }
 }
 
 function explain(id: number, loss: number, remaining: number[], tops: number[], stacks: number[]) {
@@ -73,6 +92,8 @@ export function createPersonalPractice(
       cards.push({
         slot: slot + 1,
         possibilities,
+        clue: knowledge !== literalPossible && possibilities.length === 1 && literalPossible[seat][slot].length > 1
+          ? clueForCard(log, index, seat, slot, possibilities[0]) : undefined,
         losses: possibilities.map((id) => loss[id]),
         risk: possibilities.every((id) => loss[id] > 0) ? 1 :
           possibilities.reduce((sum, id) => sum + (loss[id] ? row[id] : 0), 0),
