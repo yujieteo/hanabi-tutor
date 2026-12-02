@@ -5,7 +5,7 @@ import { test } from "node:test";
 import {
   act, evaluate, game, initEngine, moves, name, seatGuidelines, start,
 } from "../dist/core.js";
-import { recommendedTactic, scoreBreakdown, selectionHint } from "../dist/review.js";
+import { recommendedTactic, scoreBreakdown, selectionHint, whatToLearn } from "../dist/review.js";
 
 const fixture = JSON.parse(await readFile(new URL("./last-copy-deals.json", import.meta.url), "utf8"));
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
@@ -70,6 +70,13 @@ for (const position of fixture.positions) {
     const ceiling = decision.stock.ceiling;
     act(position.move);
     const entry = game.log.at(-1);
+    if (position.turn === 9 || position.turn === 13) {
+      const review = whatToLearn(entry, selected, "literal");
+      assert.match(review, position.turn === 9 ? /could tell this slot held a needed last copy/ :
+        /Before the reveal, this slot had a 10% chance/);
+      assert.match(review, /1 point out of reach/);
+      assert.match(review, /No safer move showed a clear scoring advantage/);
+    }
     for (const [lens, hint] of Object.entries(position.expectedHints)) {
       const skill = hint === null ? null : position.turn === 49 ? 4 : 2;
       assert.equal(recommendedTactic(entry, selected, lens), skill);
