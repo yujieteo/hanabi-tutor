@@ -302,7 +302,7 @@ export function tacticsComplete(state: TacticsState): boolean {
   return state.level === tactics.length && !state.reviewing;
 }
 
-export function tacticsView(state: TacticsState, personalTurn?: number): string {
+export function tacticsView(state: TacticsState, personalTurn?: number, exhausted = false): string {
   const close = '<button class="btn" data-click="tactic-close">Back to table</button>';
   const level = skillIndex(state), skill = tactics[level];
   if (!skill) {
@@ -310,7 +310,7 @@ export function tacticsView(state: TacticsState, personalTurn?: number): string 
     const review = nextReview ? '<button class="btn primary" data-click="tactic-review">Review: ' + nextReview.title + '</button>' : "";
     const personal = personalTurn === undefined ? "" : '<button class="btn" id="tactic-personal" data-click="tactic-personal">Try a discard from turn ' + personalTurn + '</button>';
     return '<h2 id="tactic-title" tabindex="-1">Five tactics complete</h2>' +
-      '<p>You solved a check for each skill.</p>' + review + personal + close +
+      (exhausted ? '<p>You’ve checked the available discards from this game.</p>' : '<p>You solved a check for each skill.</p>') + review + personal + close +
       '<button class="btn" data-click="tactic-restart">Practise again</button>';
   }
   const hand = skill.hands[state.hand], answered = state.choice !== null;

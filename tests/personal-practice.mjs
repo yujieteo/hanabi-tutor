@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { act, chooseBot, game, initEngine, over, seatGuidelines, start } from "../dist/core.js";
-import { createPersonalPractice } from "../dist/personal-practice.js";
+import { createPersonalPractice, emptyPracticeHistory, recordPractice } from "../dist/personal-practice.js";
 
 import { choosePracticeCard, commitPractice, initialReviewPractice, practiceView } from "../dist/transfer.js";
 
@@ -163,4 +163,57 @@ test("a rank clue spanning four colours retains the unequal odds of the original
   const after = practiceView(commitPractice(choosePracticeCard(exercise, ones.slot)));
   assert.match(after, /16.67% chance/);
   assert.match(after, /Blue 4 is the last reachable copy/);
+});
+
+test("graded capstones exhaust distinct own turns and leave manual replay available", () => {
+  const history = emptyPracticeHistory();
+  const manual = createPersonalPractice(log, 0, 28);
+  assert.deepEqual(createPersonalPractice(log, 0, 28, history), manual);
+  const visited = new Set();
+  let exercise = manual;
+  while (exercise) {
+    assert.equal(log[exercise.turn - 1].context.s.p, 0);
+    assert.ok(!visited.has(exercise.turn), "Graded turn repeated");
+    visited.add(exercise.turn);
+    const previousCount = history.decisions.size;
+    recordPractice(history, exercise);
+    assert.equal(history.decisions.size, previousCount + 1, "Graded decision repeated");
+    assert.ok(history.turns.has(exercise.turn));
+    exercise = createPersonalPractice(log, 0, 28, history);
+  }
+  assert.ok(visited.size > 1, "Expected more than one distinct case in this game");
+  assert.deepEqual(createPersonalPractice(log, 0, 28), manual);
+  assert.deepEqual(createPersonalPractice(log, 0, 28, emptyPracticeHistory()), manual);
+});
+
+test("moving slots or reordering possible faces cannot reintroduce a graded decision", () => {
+  const original = createPersonalPractice([witness], 0);
+  const reordered = structuredClone(original);
+  reordered.turn = 99;
+  reordered.safeSlot = 4;
+  reordered.cards.reverse();
+  for (const card of reordered.cards) {
+    card.slot = card.risk === 0 ? 4 : 3;
+    card.possibilities.reverse();
+    card.losses.reverse();
+  }
+  const recorded = emptyPracticeHistory();
+  recordPractice(recorded, original);
+  const elsewhere = emptyPracticeHistory();
+  recordPractice(elsewhere, reordered);
+  assert.deepEqual(elsewhere.decisions, recorded.decisions);
+  assert.ok(!elsewhere.turns.has(original.turn));
+  // Any other pair from the same position can still be used. None can
+  // reproduce the earlier decision simply because its turn number changed.
+  const next = createPersonalPractice([witness], 0, null, elsewhere);
+  if (next) {
+    const count = elsewhere.decisions.size;
+    recordPractice(elsewhere, next);
+    assert.equal(elsewhere.decisions.size, count + 1);
+  }
+  const otherOdds = structuredClone(reordered);
+  otherOdds.cards.find(card => card.risk > 0).risk = 0.5;
+  const count = elsewhere.decisions.size;
+  recordPractice(elsewhere, otherOdds);
+  assert.equal(elsewhere.decisions.size, count + 1);
 });
