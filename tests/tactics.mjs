@@ -15,6 +15,11 @@ const solutions = [
   ["Blue 3 or Blue 4", "Green 3, Green 4 or Green 5", "Blue 3 or Blue 5"],
 ];
 
+function visibleFaces(contents) {
+  return [...contents.matchAll(/class="tactic-colour">([^<]+)<\/span>\s*<span class="tactic-rank">(\d+)</g)]
+    .map(([, colour, rank]) => colour + " " + rank);
+}
+
 function option(state, label) {
   const choices = [...tacticsView(state).matchAll(/<button\b([^>]*\bdata-choice="(\d+)"[^>]*)>([\s\S]*?)<\/button>/g)];
   assert.equal(choices.length, 2);
@@ -566,9 +571,7 @@ test("five-player choices keep slot, possible faces and likelihood together afte
         assert.ok(attributes.includes('aria-label="' + label + ", " + description + '"'));
         const visible = contents.replaceAll(/<[^>]+>/g, " ").replaceAll(/\s+/g, " ");
         assert.match(visible, new RegExp("slot " + slot, "i"));
-        const faceLabels = [...contents.matchAll(/class="tactic-colour">([^<]+)<\/span>\s*<span class="tactic-rank">(\d+)</g)]
-          .map(([, colour, rank]) => colour + " " + rank);
-        assert.deepEqual(faceLabels, faces);
+        assert.deepEqual(visibleFaces(contents), faces);
         for (const face of faces) assert.ok(visible.includes(face), visible);
         assert.equal(/equally likely/i.test(visible), faces.length > 1);
         const answered = resume(chooseTactic(state, displayed));
@@ -577,6 +580,89 @@ test("five-player choices keep slot, possible faces and likelihood together afte
         const next = nextTactic(answered);
         if (correct) assert.equal(next.endgameActive, false);
         else assert.equal(next.hand, hand === 3 ? 4 : 3);
+      }
+    }
+  }
+});
+
+test("the first two skills display every possible face without assuming equal odds", () => {
+  const skills = [
+    [
+      ["Red 1", "Blue 4"],
+      ["A 3 that could be Green or Yellow", "Green 3"],
+      ["A 4 that could be Red or White", "Blue 3"],
+      ["Blue 2 or Yellow 1", "White 3 or White 4"],
+    ],
+    [
+      ["Green 5", "Blue 2"],
+      ["Red 2 or Red 3", "White 4 or White 5"],
+      ["Blue 5", "A 2 that could be Yellow or Blue"],
+      ["Green 3 or Green 4", "White 1 or White 4"],
+    ],
+  ];
+  const unknownColour = {
+    "A 3 that could be Green or Yellow": ["Green 3", "Yellow 3"],
+    "A 4 that could be Red or White": ["Red 4", "White 4"],
+    "A 2 that could be Yellow or Blue": ["Yellow 2", "Blue 2"],
+  };
+  for (const [skill, hands] of skills.entries()) {
+    for (const [hand, labels] of hands.entries()) {
+      for (const flipped of [true, false]) {
+        const reviewing = hand === 3;
+        const state = initialTactics(JSON.stringify({ level: reviewing ? 5 : skill, hand,
+          choice: null, flipped, missed: reviewing ? [skill] : [], reviewing }));
+        const before = tacticsView(state);
+        assert.doesNotMatch(before, /equally likely|50%|one in two|1 in 2/i);
+        const choices = [...before.matchAll(/<button\b([^>]*\bdata-choice="(\d+)"[^>]*)>([\s\S]*?)<\/button>/g)];
+        assert.equal(choices.length, 2);
+        for (const [i, [, attributes, code, contents]] of choices.entries()) {
+          const label = labels[flipped ? 1 - i : i];
+          const faces = unknownColour[label] ?? label.split(" or ");
+          assert.equal(Number(code), i);
+          assert.ok(attributes.includes('aria-label="' + label + '"'));
+          assert.deepEqual(visibleFaces(contents), faces);
+          assert.equal(contents.includes('>or<'), faces.length > 1);
+          assert.doesNotMatch(contents, /setup-slot|setup-odds/);
+          assert.equal(option(resume(chooseTactic(state, i)), label), i);
+        }
+      }
+    }
+  }
+});
+
+test("the stacks show the top ranks while the discard hands retain their clue and copy evidence", () => {
+  const tops = [
+    [
+      [["Red", "empty"], ["Blue", "2"]],
+      [["Green", "2"], ["Yellow", "3"]],
+      [["Red", "3"], ["White", "3"], ["Blue", "1"]],
+      [["Blue", "1"], ["Yellow", "empty"], ["White", "3"]],
+    ],
+    [
+      [["Blue", "3"], ["Green", "4"]],
+      [["Red", "3"], ["White", "4"]],
+      [["Yellow", "2"], ["Blue", "4"]],
+      [["White", "4"], ["Green", "3"]],
+    ],
+  ];
+  for (const [skill, hands] of tops.entries()) {
+    for (const [hand, expected] of hands.entries()) {
+      const reviewing = hand === 3;
+      const state = initialTactics(JSON.stringify({ level: reviewing ? 5 : skill, hand,
+        flipped: false, choice: null, missed: reviewing ? [skill] : [], reviewing }));
+      const html = tacticsView(state);
+      const region = html.match(/<section\b[^>]*class="tactic-stacks"[^>]*>([\s\S]*?)<\/section>/);
+      assert.ok(region);
+      assert.ok(region[0].includes('aria-labelledby="tactic-stacks-label"'));
+      assert.match(region[1], /id="tactic-stacks-label">Stacks</);
+      const entries = [...region[1].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map(([, item]) => [
+        item.match(/class="stack-colour">([^<]+)</)[1], item.match(/class="stack-top">([^<]+)</)[1],
+      ]);
+      assert.deepEqual(entries, expected);
+      if (skill === 1) {
+        assert.match(html, /No clues remain/);
+        if (hand === 0) assert.match(html, /Green can still reach 5/);
+        if (hand === 3) assert.match(html.replaceAll('&nbsp;', ' '), /last Green 4 is still in play/i);
       }
     }
   }

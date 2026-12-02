@@ -282,3 +282,32 @@ footer a, .move-help a { display: inline-flex; align-items: center; min-height: 
 }
 .setup-choice .tactic-rank { display: inline; font: inherit; }
 .setup-choice:disabled { opacity: 1; }
+
+.tactic-stacks {
+  margin-block: .75rem;
+  padding: .6rem .75rem;
+  background: var(--chip);
+  border-radius: .4rem;
+}
+.tactic-stacks ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  list-style: none;
+  margin: .25rem 0 0;
+  padding: 0;
+}
+.tactic-stacks li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .25rem;
+}
+.tactic-stacks li::before {
+  content: "";
+  align-self: center;
+  width: .65em;
+  height: .65em;
+  background: var(--fill);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}

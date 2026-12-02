@@ -8,7 +8,10 @@ type TacticCard = [colour: string, rank: number];
 interface Hand {
   cards?: TacticCard[];
   choiceFaces?: [TacticCard[], TacticCard[]];
-  facts: string;
+  slotLabels?: boolean;
+  equallyLikely?: boolean;
+  stacks?: [colour: string, top: number][];
+  facts?: string;
   question: string;
   choices: [string, string];
   correct: 0 | 1;
@@ -30,28 +33,33 @@ const tactics: Tactic[] = [
     rule: "A stack takes its next rank. An empty stack needs a 1.",
     hands: [
       {
-        facts: "Red is empty. Blue is built to 2. From your clues, you know both cards.",
+        facts: "From your clues, you know both cards.",
+        stacks: [["Red", 0], ["Blue", 2]],
+        choiceFaces: [[["Red", 1]], [["Blue", 4]]],
         question: "Which card can you play now?",
         choices: ["Red 1", "Blue 4"], correct: 0,
         hint: "Count one up from the top of each stack.",
         reason: "Red 1 starts its stack. Blue needs a 3 first.",
       },
       {
-        facts: "Green is built to 2. Yellow is built to 3.",
+        stacks: [["Green", 2], ["Yellow", 3]],
+        choiceFaces: [[["Green", 3], ["Yellow", 3]], [["Green", 3]]],
         question: "Which play is certain?",
         choices: ["A 3 that could be Green or Yellow", "Green 3"], correct: 1,
         hint: "Check every colour the card could be.",
         reason: "Green needs a 3. A Yellow 3 would repeat a rank.",
       },
       {
-        facts: "Red and White are both built to 3. Blue is built to 1.",
+        stacks: [["Red", 3], ["White", 3], ["Blue", 1]],
+        choiceFaces: [[["Red", 4], ["White", 4]], [["Blue", 3]]],
         question: "Which play is certain?",
         choices: ["A 4 that could be Red or White", "Blue 3"], correct: 0,
         hint: "A card can be playable even while its colour is unknown.",
         reason: "Both possible colours need a 4. Blue still needs a 2.",
       },
       {
-        facts: "Blue is built to 1. Yellow is empty. White is built to 3.",
+        stacks: [["Blue", 1], ["Yellow", 0], ["White", 3]],
+        choiceFaces: [[["Blue", 2], ["Yellow", 1]], [["White", 3], ["White", 4]]],
         question: "Which card plays on every possible face?",
         choices: ["Blue 2 or Yellow 1", "White 3 or White 4"], correct: 0,
         hint: "Compare each possible face with its own stack.",
@@ -64,28 +72,36 @@ const tactics: Tactic[] = [
     rule: "Discarding earns a clue when there is room. A card already on its stack can go.",
     hands: [
       {
-        facts: "No clues remain. Blue is built to 3. Green is built to 4 and can still reach 5.",
+        facts: "No clues remain. Green can still reach 5.",
+        stacks: [["Blue", 3], ["Green", 4]],
+        choiceFaces: [[["Green", 5]], [["Blue", 2]]],
         question: "Which discard keeps all reachable points?",
         choices: ["Green 5", "Blue 2"], correct: 1,
         hint: "Look for a rank the stack has already passed.",
         reason: "Blue 2 has already scored. Discarding it earns a clue.",
       },
       {
-        facts: "No clues remain. Red is built to 3. White is built to 4.",
+        facts: "No clues remain.",
+        stacks: [["Red", 3], ["White", 4]],
+        choiceFaces: [[["Red", 2], ["Red", 3]], [["White", 4], ["White", 5]]],
         question: "Which unknown card is safe to discard?",
         choices: ["Red 2 or Red 3", "White 4 or White 5"], correct: 0,
         hint: "Test both possible ranks before you discard.",
         reason: "Both red ranks have scored. The white card could be its only 5.",
       },
       {
-        facts: "No clues remain. Yellow is built to 2. Blue is built to 4.",
+        facts: "No clues remain.",
+        stacks: [["Yellow", 2], ["Blue", 4]],
+        choiceFaces: [[["Blue", 5]], [["Yellow", 2], ["Blue", 2]]],
         question: "Which discard keeps all reachable points?",
         choices: ["Blue 5", "A 2 that could be Yellow or Blue"], correct: 1,
         hint: "Compare the known rank with both possible stacks.",
         reason: "Both stacks have scored their 2. Blue can still score its only 5.",
       },
       {
-        facts: "No clues remain. White is built to 4. Green is built to 3 and its only surviving 4 is still in play.",
+        facts: "No clues remain. The last Green 4 is still in play.",
+        stacks: [["White", 4], ["Green", 3]],
+        choiceFaces: [[["Green", 3], ["Green", 4]], [["White", 1], ["White", 4]]],
         question: "Which unknown card can you spend for a clue?",
         choices: ["Green 3 or Green 4", "White 1 or White 4"], correct: 1,
         hint: "One card could still be an unbuilt last copy.",
@@ -230,6 +246,7 @@ const endgame: Extension = {
     },
     {
       facts: "Yellow needs 4. Blue and Green need 3. The final player knows their Yellow 5. You see their Blue 3 marked as a 3. Their other cards cannot score on the final turn.",
+      slotLabels: true, equallyLikely: true,
       choiceFaces: [[["Blue", 3], ["Green", 3]], [["Yellow", 4]]],
       question: "Which sure play guarantees a point on the next turn too?",
       choices: ["Play slot 2", "Play slot 4"], correct: 1,
@@ -238,6 +255,7 @@ const endgame: Extension = {
     },
     {
       facts: "Two turns left. Blue needs a 3 and Yellow needs a 4. The final player knows their Blue 4. Their other cards are already built.",
+      slotLabels: true,
       choiceFaces: [[["Blue", 3]], [["Yellow", 4]]],
       question: "Which play sets up the last point?",
       choices: ["Play slot 2", "Play slot 4"], correct: 0,
@@ -418,6 +436,17 @@ function tacticFace([colour, value]: TacticCard): string {
     '"><span class="tactic-colour">' + colour + '</span> <span class="tactic-rank">' + value + '</span></span>';
 }
 
+function stackView(hand: Hand): string {
+  if (!hand.stacks) return "";
+  const items = hand.stacks.map(([colour, top]) => {
+    const suit = suits.indexOf(colour);
+    return '<li data-suit="' + suit + '" data-tone="' + shade(suit, top === 0 ? "?" : top) +
+      '"><span class="stack-colour">' + colour + '</span> <b class="stack-top">' + (top || "empty") + '</b></li>';
+  }).join("");
+  return '<section class="tactic-stacks" aria-labelledby="tactic-stacks-label"><h3 id="tactic-stacks-label">Stacks</h3>' +
+    '<ul role="list">' + items + '</ul></section>';
+}
+
 function clueHandView(state: TacticsState, hand: Hand): string {
   if (!hand.cards) return "";
   const colourChoice = state.hand > 0 && state.choice !== null
@@ -472,12 +501,13 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
     const faces = hand.choiceFaces?.[state.flipped ? 1 - i : i];
     if (!faces) return '<button type="button" class="btn"' + attributes + '>' +
       (hand.cards && state.hand > 0 ? 'Clue ' : '') + label + '</button>';
-    const ambiguous = faces.length > 1;
+    const showOdds = hand.equallyLikely && faces.length > 1;
     const names = faces.map(([colour, value]) => colour + ' ' + value).join(' or ');
-    return '<button type="button" class="btn setup-choice" aria-label="' + label + ', ' + names +
-      (ambiguous ? ', equally likely' : '') + '"' + attributes + '><span class="setup-slot">' + label +
-      '</span><span class="setup-faces">' + faces.map(tacticFace).join('<span class="setup-or">or</span>') +
-      '</span>' + (ambiguous ? '<small class="setup-odds">Equally likely</small>' : '') + '</button>';
+    const accessible = hand.slotLabels ? label + ', ' + names + (showOdds ? ', equally likely' : '') : label;
+    const slot = hand.slotLabels ? '<span class="setup-slot">' + label + '</span>' : '';
+    return '<button type="button" class="btn setup-choice" aria-label="' + accessible + '"' + attributes + '>' +
+      slot + '<span class="setup-faces">' + faces.map(tacticFace).join('<span class="setup-or">or</span>') +
+      '</span>' + (showOdds ? '<small class="setup-odds">Equally likely</small>' : '') + '</button>';
   }).join('');
   const actions = state.hand === 0 && hand.cards ? '' :
     '<div class="handrow practice-cards" role="group" aria-labelledby="tactic-question">' + buttons + '</div>';
@@ -495,7 +525,8 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
       '</p>' + playedExample + '<button class="btn primary" data-click="tactic-next">' + next + '</button>' + setup + '</div>';
   }
   const back = inExtension(state) ? '<button class="btn" data-click="tactic-endgame-back">Back to tactics</button>' : '';
-  const facts = hand.choiceFaces ? hand.facts.replace(/(Red|Yellow|Green|Blue|White) ([1-5])\b/g, "$1&nbsp;$2") : hand.facts;
-  return title + progress + rule + '<p>' + facts + '</p><h3 id="tactic-question">' + hand.question +
+  const facts = hand.facts && hand.choiceFaces ? hand.facts.replace(/(Red|Yellow|Green|Blue|White) ([1-5])\b/g, "$1&nbsp;$2") : hand.facts;
+  return title + progress + rule + (facts ? '<p>' + facts + '</p>' : '') + stackView(hand) +
+    '<h3 id="tactic-question">' + hand.question +
     '</h3>' + clueHandView(state, hand) + actions + feedback + '<div class="buttons">' + back + close + '</div>';
 }

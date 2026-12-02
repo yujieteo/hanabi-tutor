@@ -32,7 +32,11 @@ const game = await bundle("ui.js", "game.js", worker);
 const start = await readFile(path.join(dir, "start.js"));
 const html = await readFile(path.join(dir, "index.html"), "utf8");
 const loader = "./start.js?v=" + revision(start);
-await writeFile(path.join(dir, "index.html"), html.replace("./start.js", loader).replace("GAME_ENTRY", game));
+const stylesheet = "./tutor.css?v=" + revision(await readFile(path.join(dir, "tutor.css")));
+await writeFile(path.join(dir, "index.html"), html
+  .replace("./tutor.css", stylesheet)
+  .replace("./start.js", loader)
+  .replace("GAME_ENTRY", game));
 
 // A cached page shell may still request the original module entry.
 await writeFile(path.join(dir, "ui.js"), `// SPDX-License-Identifier: GPL-3.0-only
