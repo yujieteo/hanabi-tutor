@@ -4,8 +4,9 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import {
   act, chooseBot, conventionSlot, evaluate, game, initEngine, memoryAdvice,
-  score, seatGuidelines, signalsAfter, start,
+  rank, score, seatGuidelines, signalsAfter, snapshot, start, suit,
 } from "../dist/core.js";
+import { clueKnowledgePreview } from "../dist/table.js";
 import { selectionHint } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
@@ -90,3 +91,86 @@ for (const enabled of [false, true]) {
     }
   });
 }
+
+// Compare the displayed changes with the ones produced by committing the
+// very same clue. The oracle uses the recipient’s before/after literal lists.
+function checkKnowledgePreview(move) {
+  const before = structuredClone(snapshot());
+  const count = game.log.length;
+  const html = clueKnowledgePreview(game.s, move, game.literalPossible);
+  assert.deepEqual(snapshot(), before);
+  assert.equal(game.log.length, count);
+  const [type, value, target] = move;
+  const alternative = structuredClone(game.s);
+  const giver = game.s.p;
+  [alternative.h[giver][0], alternative.d[0]] = [alternative.d[0], alternative.h[giver][0]];
+  assert.equal(clueKnowledgePreview(alternative, move, game.literalPossible), html);
+  act(move);
+  const property = type === "color" ? suit : rank;
+  const hit = [], miss = [];
+  for (const [seat, hand] of game.literalPossible.entries()) {
+    if (seat !== target) {
+      assert.deepEqual(hand, before.literalPossible[seat]);
+      continue;
+    }
+    for (const [i, possibilities] of hand.entries()) {
+      if (possibilities.length === before.literalPossible[seat][i].length) continue;
+      if (possibilities.every(id => property(id) === value)) hit.push(i + 1);
+      else {
+        assert.ok(possibilities.every(id => property(id) !== value));
+        miss.push(i + 1);
+      }
+    }
+  }
+  const sentenceSlots = prefix => {
+    const sentence = html.match(new RegExp(prefix + "[^.<]*", "i"))?.[0];
+    if (!sentence) return [];
+    return [...sentence.slice(sentence.indexOf("slot")).matchAll(/\d+/g)].map(match => Number(match[0]));
+  };
+  assert.deepEqual(sentenceSlots("Learns "), hit);
+  assert.deepEqual(sentenceSlots("Rules out "), miss);
+  assert.equal(html.includes("already known"), !hit.length && !miss.length);
+  return html;
+}
+
+test("colour clue reports new matches and exclusions, then only a fresh draw's exclusion", () => {
+  deal(false);
+  const clue = ["color", 0, 1];
+  assert.deepEqual(game.s.h[1], [23, 3, 1, 16]);
+  assert.equal(clueKnowledgePreview(game.s, ["play", 0], game.literalPossible), "");
+  assert.equal(clueKnowledgePreview(game.s, ["color", 3, game.s.p], game.literalPossible), "");
+  assert.equal(clueKnowledgePreview({ ...game.s, k: 0 }, clue, game.literalPossible), "");
+  assert.equal(clueKnowledgePreview(game.s, ["color", 2, 1], game.literalPossible), "");
+  const redSlotsSwapped = structuredClone(game.s);
+  [redSlotsSwapped.h[1][1], redSlotsSwapped.h[1][2]] = [redSlotsSwapped.h[1][2], redSlotsSwapped.h[1][1]];
+  assert.equal(clueKnowledgePreview(redSlotsSwapped, clue, game.literalPossible),
+    clueKnowledgePreview(game.s, clue, game.literalPossible));
+  const first = checkKnowledgePreview(clue);
+  assert.match(first, /Learns Red in slots 2 and 3/);
+  assert.match(first, /Rules out Red in slots 1 and 4/);
+  assert.doesNotMatch(first, /rank|White|Blue|Green|Yellow/i);
+  act(["discard", 0]);
+  assert.equal(game.s.h[1][3], 10); // New Green 1, seen only as not red.
+  const partial = checkKnowledgePreview(clue);
+  assert.doesNotMatch(partial, /Learns Red/);
+  assert.match(partial, /Rules out Red in slot 4/);
+  const repeat = checkKnowledgePreview(clue);
+  assert.match(repeat, /already known.*agreement/i);
+});
+
+test("rank clue reports a new positive mark even when the older cards repeat", () => {
+  deal(false);
+  const clue = ["rank", 1, 4];
+  assert.deepEqual(game.s.h[4], [4, 20, 10, 0]);
+  const first = checkKnowledgePreview(clue);
+  assert.match(first, /Learns rank 1/);
+  assert.match(first, /Rules out rank 1 in slot 1/);
+  for (const move of [["rank", 3, 2], ["rank", 2, 3], ["rank", 2, 0]]) act(move);
+  assert.equal(game.s.p, 4);
+  act(["discard", 0]);
+  assert.equal(game.s.h[4][3], 10);
+  const partial = checkKnowledgePreview(clue);
+  assert.match(partial, /Learns rank 1 in slot 4/);
+  assert.doesNotMatch(partial, /Rules out|Red|White|Blue|Green|Yellow/);
+  assert.match(checkKnowledgePreview(clue), /already known/i);
+});

@@ -53,12 +53,13 @@ const tactics: Tactic[] = [
         reason: "Green needs a 3. A Yellow 3 would repeat a rank.",
       },
       {
+        facts: "Your 4 could be red, white or blue. A blue clue touched your 3 and missed your 4.",
         stacks: [["Red", 3], ["White", 3], ["Blue", 1]],
         choiceFaces: [[["Red", 4], ["White", 4]], [["Blue", 3]]],
         question: "Which play is certain?",
         choices: ["A 4 that could be Red or White", "Blue 3"], correct: 0,
         hint: "A card can be playable even while its colour is unknown.",
-        reason: "Both possible colours need a 4. Blue still needs a 2.",
+        reason: "The miss ruled out Blue for your 4. Red and White both need a 4, so either remaining colour scores.",
       },
       {
         stacks: [["Blue", 1], ["Yellow", 0], ["White", 3]],

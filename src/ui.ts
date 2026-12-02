@@ -57,6 +57,7 @@ import {
 } from "./review.js";
 import {
   cardRow,
+  clueKnowledgePreview,
   dealGuide,
   discardGuide,
   finalTurnOrder,
@@ -495,7 +496,8 @@ function previewRatings(pending: NonNullable<typeof game.pending>) {
   const legal = evaluate().rows;
   const reason = pending.advice ? "<p><b>Why this move</b> · " + pending.advice[1] + "</p>" : "";
   const clock = lastDrawPreview(game.s, row.a);
-  const details = (clock ? "<p>" + clock + "</p>" : "") + "<p>" + oddsText(row, key, game.rules, legal) + "</p>" + reason + rankPair(row, legal, false, key);
+  const knowledge = clueKnowledgePreview(game.s, row.a, game.literalPossible);
+  const details = knowledge + (clock ? "<p>" + clock + "</p>" : "") + "<p>" + oddsText(row, key, game.rules, legal) + "</p>" + reason + rankPair(row, legal, false, key);
   return { checking, hint, details };
 }
 
@@ -802,7 +804,7 @@ function render() {
         : rankPair(row, e.rows, true, key, e.context.rules.human)) +
       "<p>" + (row.a[0] === "discard" || (row.a[0] === "play" && e.s.f === 1) ? oddsText(row, key, e.context.rules, e.rows, e.s) :
         key === "literal" && row.literalDetail ? row.literalDetail : row.detail) +
-      "</p>" + compareMoves(e, key) + "</section>";
+      "</p>" + clueKnowledgePreview(e.s, e.a, e.context.literalPossible) + compareMoves(e, key) + "</section>";
     if (b.d.length <= 3) {
       html += '<details class="panel" id="perfect-endgame"><summary>Perfect-play endgame</summary></details>';
     }
