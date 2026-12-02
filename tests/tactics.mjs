@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { counts, material, rank, suits } from "../dist/cards.js";
 import { shade } from "../dist/table.js";
 import { initEngine, next, over, score } from "../dist/engine.js";
-import { chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, leaveEndgame, startRememberedColour, leaveRememberedColour, startTurnCount, leaveTurnCount, tacticsView } from "../dist/tactics.js";
+import { solvedRememberedColour, chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, leaveEndgame, startRememberedColour, leaveRememberedColour, startTurnCount, leaveTurnCount, tacticsView } from "../dist/tactics.js";
 
 // Expected actions come from the stacks, public copy counts and table agreement
 // in each position. Match the card or clue so button order can change.
@@ -869,6 +869,7 @@ test("the optional remembered-colour check unlocks after reading the guided clue
         ["Red", "Not red", "Red", "Not red", "Not red"]);
       assert.deepEqual([...row.matchAll(/class="tactic-rank">([^<]+)</g)].map(match => match[1]),
         Array(5).fill("?"));
+      assert.equal(solvedRememberedColour(drill), false);
       const exit = leaveRememberedColour(drill);
       assert.deepEqual([exit.level, exit.hand, exit.choice], [3, 1, null]);
       const correct = option(drill, answer);
@@ -878,6 +879,8 @@ test("the optional remembered-colour check unlocks after reading the guided clue
       assert.equal(drill.hand, 4 + i);
       const passed = resume(chooseTactic(drill, option(drill, answer)));
       assert.match(tacticsView(passed), />Correct</);
+      assert.equal(solvedRememberedColour(passed), i === 1);
+      assert.equal(tacticsView(passed).includes("See a five-player example"), i === 1);
       drill = resume(nextTactic(passed));
     }
     assert.deepEqual([drill.level, drill.hand, drill.choice], [3, 1, null]);

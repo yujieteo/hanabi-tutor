@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { startReplayTactic, type ReplayTactic, initialTactics, chooseTactic, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, startTurnCount, leaveTurnCount, startRememberedColour, leaveRememberedColour, leaveEndgame, tacticsComplete, tacticsView, type TacticsState } from "./tactics.js";
+import { startReplayTactic, type ReplayTactic, initialTactics, chooseTactic, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, startTurnCount, leaveTurnCount, startRememberedColour, solvedRememberedColour, leaveRememberedColour, leaveEndgame, tacticsComplete, tacticsView, type TacticsState } from "./tactics.js";
 import { createPersonalPractice, emptyPracticeHistory, recordPractice, type PracticeHistory, type PersonalPracticeCase } from "./personal-practice.js";
 import { initialRiskExample, nextRiskExample, initialReviewPractice, choosePracticeCard, commitPractice, initialPractice, nextPractice, practiceView, type PracticeRound, type PracticeState } from "./transfer.js";
 import { initEngine } from "./engine.js";
@@ -333,24 +333,23 @@ function guidelines() {
     ).join("") +
     "</select></label><small>Practice bots can choose a lower-rated move within the selected points margin.</small></details>";
 }
-function changeRule(input: HTMLInputElement) {
+function changeRule(key: string, checked: boolean, focusId: string) {
   if (game.log.length || game.ended) {
     return;
   }
-  const key = input.id.slice(5);
   if (key === "numberPlay" && !game.rules.human) return;
   if (key === "rememberColour" && (!game.rules.human || game.players < 3)) return;
   if (key !== "numberPlay" && key !== "rememberColour") game.customGuidelines = true;
-  if (key === "coded" && input.checked) {
+  if (key === "coded" && checked) {
     for (const k of ["single", "newest", "relay", "fives"]) {
       game.rules[k] = false;
     }
   }
-  if (["single", "newest", "relay", "fives"].includes(key) && input.checked) {
+  if (["single", "newest", "relay", "fives"].includes(key) && checked) {
     game.rules.coded = false;
   }
   selectedCard = null;
-  game.rules[key] = input.checked;
+  game.rules[key] = checked;
   game.useSignal = Object.values(game.rules).some(Boolean);
   stopRatings();
   game.autoPicking = false;
@@ -358,7 +357,7 @@ function changeRule(input: HTMLInputElement) {
   game.cached = null;
   game.pending = null;
   render();
-  document.getElementById(input.id)?.focus();
+  document.getElementById(focusId)?.focus();
 }
 type SelectedCard = { seat: number; slot: number };
 let selectedCard: SelectedCard | null = null;
@@ -577,6 +576,11 @@ function currentPlayersExercise(history?: PracticeHistory): PersonalPracticeCase
   return createPersonalPractice(game.log, seat, game.ended ? explicitReviewIndex : null, history);
 }
 
+function canUseLearnedColour(state: TacticsState): boolean {
+  return solvedRememberedColour(state) && game.strategyMode === "human" && game.players >= 3 &&
+    !game.rules.rememberColour && !game.ended && !game.log.length && !game.pending;
+}
+
 function updateTactics(state: TacticsState, focusId: string): void {
   const panel = document.getElementById("discard-practice");
   if (!panel) return;
@@ -589,6 +593,10 @@ function updateTactics(state: TacticsState, focusId: string): void {
   tacticsHand = tacticsComplete(state) ? currentPlayersExercise(history) : null;
   panel.setAttribute("aria-labelledby", "tactic-title");
   panel.innerHTML = tacticsView(state, tacticsHand?.turn, !tacticsHand && !!history?.turns.size, replayTacticTurn);
+  if (canUseLearnedColour(state)) {
+    panel.querySelector(".practice-result")?.insertAdjacentHTML("beforeend",
+      '<button class="btn" data-click="tactic-use-colour">Use this agreement and play</button>');
+  }
   (document.getElementById(focusId) ?? document.getElementById("tactic-title"))?.focus();
 }
 
@@ -935,6 +943,12 @@ function connectControls(): void {
     "tactic-remember"() {
       if (tactics) updateTactics(startRememberedColour(tactics), "tactic-title");
     },
+    "tactic-use-colour"() {
+      if (!tactics || !canUseLearnedColour(tactics)) return;
+      updateTactics(nextTactic(tactics), "tactic-title");
+      closePractice();
+      changeRule("rememberColour", true, "hand-" + game.s.p + "-slot-0");
+    },
     "tactic-remember-back"() {
       if (tactics) updateTactics(leaveRememberedColour(tactics), "tactic-title");
     },
@@ -1145,7 +1159,7 @@ function connectControls(): void {
     },
     "table-rule"(el) {
       if (el instanceof HTMLInputElement) {
-        changeRule(el);
+        changeRule(el.id.slice(5), el.checked, el.id);
       }
     },
   };

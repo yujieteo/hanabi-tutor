@@ -423,6 +423,10 @@ export function startRememberedColour(state: TacticsState): TacticsState {
   return canTryRememberedColour(state) ? freshHand(state, firstRememberedHand) : state;
 }
 
+export function solvedRememberedColour(state: TacticsState): boolean {
+  return inRememberedColour(state) && state.hand === firstRememberedHand + 1 && isCorrect(state, currentHand(state));
+}
+
 export function leaveRememberedColour(state: TacticsState): TacticsState {
   return inRememberedColour(state) ? freshHand(state, 1) : state;
 }
@@ -681,7 +685,8 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
   let feedback = '';
   if (answered) {
     const correct = isCorrect(state, hand);
-    const playedExample = correct && state.endgameActive && state.hand === 0
+    const playedExample = solvedRememberedColour(state)
+      ? '<details><summary>See a five-player example</summary><p>With five turns left, seat 1 knew they held White 5. Seat 2 clued White to seat 4, who played White 4. Seat 1 then scored White 5. Cluing Blue to the next player scored only Blue 3 on the same deal.</p></details>' : correct && state.endgameActive && state.hand === 0
       ? '<details><summary>See a played example</summary><p>With 23 points, one player knew their Red 5 and could see their partner’s Yellow 5. Cluing 5 let the partner score first, then Red 5 finished the game. Playing Red 5 first left the partner guessing. On this deal they discarded Yellow 5 and finished at 24.</p></details>' : canTrySetup(state)
       ? '<details><summary>See a played example</summary><p>At 22 points, a Blue clue let the partner play Blue 4 and draw the last card. Red 5 and Blue 5 finished the game at 25. On the same deal, playing Red 5 first left the same bots at 24.</p></details>' : '';
     const next = counting ? (!correct ? 'Try again' : state.hand === firstTurnCountHand ? 'Try a new hand' : 'Continue endgame check') : remembering ? (!correct ? 'Try again' : state.hand === firstRememberedHand ? 'Try a new hand' : 'Continue clue practice') : correct && state.reviewing ? 'Finish review' : correct ? (state.hand === 0 || (state.fuseActive && state.hand === 2) ? 'Try a new hand' :
