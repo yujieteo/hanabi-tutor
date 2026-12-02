@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { initEngine, next, over, score } from "../dist/engine.js";
-import { chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, leaveEndgame, tacticsView } from "../dist/tactics.js";
+import { chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, leaveEndgame, tacticsView } from "../dist/tactics.js";
 
 // Expected actions come from the stacks, public copy counts and table agreement
 // in each position. Match the card or clue so button order can change.
@@ -248,7 +248,7 @@ test("legacy progress retains the core course, submitted answer and missed skill
   ];
   for (const saved of legacy) {
     const restored = initialTactics(JSON.stringify(saved));
-    assert.deepEqual(restored, { ...saved, endgameActive: false, endgameCompleted: false });
+    assert.deepEqual(restored, { ...saved, endgameActive: false, endgameCompleted: false, fuseActive: false, fuseCompleted: false });
     const mayEnter = saved.level === 5 && !saved.reviewing;
     assert.equal(tacticsView(restored).includes('data-click="tactic-endgame"'), mayEnter);
     assert.equal(startEndgame(restored).endgameActive, mayEnter);
@@ -324,4 +324,82 @@ test("the rules engine reproduces the draw and final-turn order in all three end
   assert.equal(score(next(blueClue, ["play", 0])), 25);
   const discard = next(finish, ["discard", 0]);
   assert.deepEqual([discard.p, discard.last, discard.k], [1, 1, 2]);
+});
+
+test("last-fuse practice unlocks after the optional endgame and preserves old progress", () => {
+  const finishedCore = finishCourse(true);
+  const playingEndgame = startEndgame(finishedCore);
+  for (const state of [initialTactics(), finishedCore, playingEndgame]) {
+    assert.equal(startLastFuse(state), state);
+    assert.doesNotMatch(tacticsView(state), /data-click="tactic-fuse"/);
+  }
+  const legacy = { level: 5, hand: 0, choice: null, flipped: false, missed: [1, 4],
+    reviewing: false, endgameActive: false, endgameCompleted: true };
+  const migrated = initialTactics(JSON.stringify(legacy));
+  assert.deepEqual(migrated, { ...legacy, fuseActive: false, fuseCompleted: false });
+  assert.match(tacticsView(migrated), /data-click="tactic-fuse"/);
+  const started = resume(startLastFuse(migrated));
+  assert.equal(started.fuseActive, true);
+  assert.equal(started.endgameActive, false);
+  assert.deepEqual(leaveEndgame(started), migrated);
+  const reviewing = reviewTactic(migrated);
+  assert.equal(startLastFuse(reviewing), reviewing);
+});
+
+test("a spare fuse reverses the choice and a missed check transfers to a sure last-fuse play", () => {
+  const core = initialTactics(JSON.stringify({ level: 5, hand: 0, choice: null,
+    missed: [2], endgameCompleted: true }));
+  let state = resume(startLastFuse(core));
+  const guided = resume(chooseTactic(state, option(state, "Discard slot 1")));
+  assert.match(tacticsView(guided), /averaging 12 points/);
+  state = resume(nextTactic(guided));
+  assert.equal(state.hand, 1);
+  assert.match(tacticsView(state), /two fuses/i);
+  assert.doesNotMatch(tacticsView(state), /23\.5/);
+  const solve = resume(chooseTactic(state, option(state, "Play slot 2")));
+  assert.match(tacticsView(solve), /23\.5/);
+  const direct = resume(nextTactic(solve));
+  assert.equal(direct.fuseCompleted, true);
+
+  const miss = resume(chooseTactic(state, option(state, "Discard slot 1")));
+  assert.match(tacticsView(miss), /Look again/);
+  assert.equal(miss.fuseCompleted, false);
+  assert.deepEqual(miss.missed, [2]);
+  state = resume(nextTactic(miss));
+  assert.equal(state.hand, 2);
+  assert.match(tacticsView(state), /16 points, one fuse/);
+  const certain = resume(chooseTactic(state, option(state, "Play Blue 4")));
+  assert.match(tacticsView(certain), /sure play for 17/);
+  const done = resume(nextTactic(certain));
+  assert.equal(done.fuseActive, false);
+  assert.equal(done.fuseCompleted, true);
+  assert.equal(done.endgameCompleted, true);
+  assert.deepEqual(done.missed, [2]);
+  assert.match(tacticsView(done), /Replay the last fuse/);
+  assert.equal(leaveEndgame(startLastFuse(done)).fuseCompleted, true);
+});
+
+test("last-fuse lesson averages the final scores of the two equally likely hidden hands", async () => {
+  await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
+  // Yellow is built to 3 and the other four colours are finished. Swap Yellow 1
+  // and Yellow 4 within our hand so visible cards and their copy counts agree.
+  const board = { p: 0, h: [[6, 5, 8, 0, 15], [1, 11, 16, 21, 2]], d: [],
+    t: [5, 3, 5, 5, 5], k: 2, f: 1, last: 1 };
+  for (const fuses of [1, 2]) {
+    const worlds = [board.h[0], [6, 8, 5, 0, 15]];
+    const payoffs = worlds.map(hand => {
+      const state = { ...board, h: [hand, board.h[1]], f: fuses };
+      const discard = next(state, ["discard", 0]);
+      const play = next(state, ["play", 1]);
+      assert.equal(over(discard), true);
+      assert.equal(over(play), true);
+      assert.equal(score(discard), 23);
+      return score(play);
+    });
+    assert.deepEqual(payoffs, fuses === 1 ? [0, 24] : [23, 24]);
+    assert.equal((payoffs[0] + payoffs[1]) / 2, fuses === 1 ? 12 : 23.5);
+  }
+  const certain = { ...board, t: [3, 3, 3, 3, 4], h: [[6, 5, 18, 0, 15], board.h[1]] };
+  assert.equal(score(next(certain, ["discard", 0])), 16);
+  assert.equal(score(next(certain, ["play", 2])), 17);
 });
