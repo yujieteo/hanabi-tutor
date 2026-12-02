@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { initEngine, next, over, score } from "../dist/engine.js";
-import { chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, leaveEndgame, tacticsView } from "../dist/tactics.js";
+import { chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, leaveEndgame, tacticsView } from "../dist/tactics.js";
 
 // Expected actions come from the stacks, public copy counts and table agreement
 // in each position. Match the card or clue so button order can change.
@@ -433,7 +433,7 @@ test("restoring an answered scaffold still requires a fresh spare-fuse check", (
     assert.equal(check.choice, null);
     assert.equal(check.hand, 3);
     assert.deepEqual(initialTactics(JSON.stringify({ ...saved, hand: 4 })), initialTactics());
-    assert.deepEqual(initialTactics(JSON.stringify({ ...saved, hand: 3, fuseActive: false, endgameActive: true })), initialTactics());
+    assert.deepEqual(initialTactics(JSON.stringify({ ...saved, hand: 3, fuseActive: false, endgameActive: true, endgameCompleted: false })), initialTactics());
   }
 });
 
@@ -460,4 +460,85 @@ test("deal 42070029 gives one scoring slot-five identity in three with a spare f
   assert.deepEqual(payoffs.get(18), [21, 21]);
   const scores = [...payoffs.values()].flat();
   assert.equal(scores.reduce((a, b) => a + b) / scores.length, 61 / 3);
+});
+
+test("the five-player hand is optional after either solved two-player endgame check", () => {
+  const core = finishCourse(true);
+  const guided = startEndgame(core);
+  assert.equal(startSetupHand(core), core);
+  assert.equal(startSetupHand(guided), guided);
+  const guidedAnswer = chooseTactic(guided, option(guided, "Clue 5"));
+  assert.equal(startSetupHand(guidedAnswer), guidedAnswer);
+  const first = nextTactic(guidedAnswer);
+  const miss = chooseTactic(first, 1 - option(first, "Play Red 4"));
+  assert.equal(startSetupHand(first), first);
+  assert.equal(startSetupHand(miss), miss);
+  const alternate = nextTactic(miss);
+  for (const solved of [chooseTactic(first, option(first, "Play Red 4")),
+    chooseTactic(alternate, option(alternate, "Clue 5"))]) {
+    assert.match(tacticsView(solved), /Finish endgame/);
+    assert.match(tacticsView(solved), /data-click="tactic-setup"/);
+    const done = resume(nextTactic(solved));
+    assert.equal(done.endgameActive, false);
+    assert.equal(done.endgameCompleted, true);
+    const five = resume(startSetupHand(solved));
+    assert.equal(five.hand, 3);
+    assert.equal(five.endgameActive, true);
+    assert.equal(five.endgameCompleted, true);
+    assert.deepEqual(five.missed, core.missed);
+    assert.deepEqual(leaveEndgame(five), done);
+    assert.doesNotMatch(tacticsView(five), /100%|50%/);
+    const correct = resume(chooseTactic(five, option(five, "Play slot 4")));
+    assert.match(tacticsView(correct), /100%/);
+    assert.match(tacticsView(correct), /50%/);
+    assert.deepEqual(nextTactic(correct), done);
+    const retry = resume(nextTactic(chooseTactic(five, option(five, "Play slot 2"))));
+    assert.equal(retry.hand, 4);
+    assert.equal(retry.choice, null);
+    assert.doesNotMatch(tacticsView(retry), /id="tactic-feedback"/);
+    assert.equal(nextTactic(chooseTactic(retry, option(retry, "Play slot 4"))).hand, 3);
+    assert.deepEqual(nextTactic(chooseTactic(retry, option(retry, "Play slot 2"))), done);
+  }
+});
+
+test("only a completed, active endgame may restore the optional hands", (t) => {
+  t.mock.method(Math, "random", () => 0.75);
+  for (const hand of [3, 4]) {
+    const saved = { level: 5, hand, choice: 1, flipped: true, missed: [], reviewing: false,
+      endgameActive: true, endgameCompleted: true, fuseActive: false, fuseCompleted: false };
+    assert.deepEqual(initialTactics(JSON.stringify(saved)), saved);
+    for (const corrupt of [{ endgameCompleted: false }, { endgameActive: false }, { level: 4 }, { hand: 5 }]) {
+      assert.deepEqual(initialTactics(JSON.stringify({ ...saved, ...corrupt })), initialTactics());
+    }
+  }
+});
+
+test("the five-player setup gives the final teammate a scoring turn in both possible worlds", async () => {
+  await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
+  const board = { p: 0, h: [[16, 17, 12, 8], [14, 9, 11, 17], [13, 10, 6, 3], [4, 15, 0, 23], [19, 18, 10]],
+    d: [], t: [3, 3, 2, 2, 5], k: 1, f: 3, last: 2 };
+  const scores = [[], []];
+  for (const [second, third] of [[17, 12], [12, 17]]) {
+    const state = { ...board, h: [[16, second, third, 8], ...board.h.slice(1)] };
+    assert.equal(score(state), 15);
+    for (const [i, slot] of [1, 3].entries()) {
+      const after = next(state, ["play", slot]);
+      assert.equal(after.p, 1);
+      assert.equal(after.last, 1);
+      assert.equal(score(after), 16);
+      const achievable = after.h[1].map((_, j) => score(next(after, ["play", j])));
+      scores[i].push(Math.max(...achievable));
+      if (slot === 3) assert.equal(achievable[1], 17); // Known Yellow 5.
+    }
+  }
+  assert.deepEqual(scores[0], [16, 17]);
+  assert.deepEqual(scores[1], [17, 17]);
+
+  // In the retry the final player's only unbuilt card is a known Blue 4.
+  const retry = { ...board, h: [board.h[0], [18, 1, 10, 20], ...board.h.slice(2)] };
+  for (const [slot, expected] of [[1, 17], [3, 16]]) {
+    const after = next(retry, ["play", slot]);
+    const finishes = after.h[1].map((_, i) => score(next(after, ["play", i])));
+    assert.equal(Math.max(...finishes), expected);
+  }
 });

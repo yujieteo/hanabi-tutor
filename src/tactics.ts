@@ -200,7 +200,7 @@ const tactics: Tactic[] = [
   },
 ];
 
-type Extension = Omit<Tactic, "hands"> & { hands: [Hand, Hand, Hand] };
+type Extension = Omit<Tactic, "hands"> & { hands: [Hand, Hand, Hand, Hand, Hand] };
 
 const endgame: Extension = {
   title: "Play the endgame",
@@ -226,6 +226,20 @@ const endgame: Extension = {
       choices: ["Discard", "Clue 5"], correct: 1,
       hint: "The player who drew the last card still has a turn.",
       reason: "Clue 5 marks just their Blue 5. Your partner can play Blue 5 on the final turn.",
+    },
+    {
+      facts: "Yellow needs 4. Blue and Green need 3. The final player knows their Yellow 5. You see their Blue 3 marked as a 3. Their other cards cannot score on the final turn. Slot 2 is Blue 3 or Green 3, equally likely. Slot 4 is Yellow 4.",
+      question: "Which sure play guarantees a point on the next turn too?",
+      choices: ["Play slot 2", "Play slot 4"], correct: 1,
+      hint: "After each play, check what the final player will be able to score.",
+      reason: "Yellow 4 opens their known Yellow 5 every time (100%). After slot 2, their Blue 3 can score only if you played Green 3 (50%).",
+    },
+    {
+      facts: "Two turns left. Blue needs a 3 and Yellow needs a 4. The final player knows their Blue 4. Their other cards are already built. Your slot 2 is Blue 3. Slot 4 is Yellow 4.",
+      question: "Which play sets up the last point?",
+      choices: ["Play slot 2", "Play slot 4"], correct: 0,
+      hint: "Which stack must advance before their known card will fit?",
+      reason: "Your Blue 3 opens their Blue 4. Playing Yellow 4 leaves their Blue 4 waiting for a turn that will never come.",
     },
   ],
 };
@@ -320,7 +334,8 @@ export function initialTactics(saved?: string | null): TacticsState {
         Number.isInteger(id) && id >= 0 && id < tactics.length && id <= s.level &&
         (i === 0 || id > missed[i - 1]));
       const extension = fuseActive ? lastFuse : endgameActive ? endgame : null;
-      const validHand = extension ? s.hand >= 0 && s.hand < extension.hands.length : reviewing
+      const validHand = extension ? s.hand >= 0 && s.hand < extension.hands.length &&
+        (!endgameActive || s.hand < 3 || endgameCompleted) : reviewing
         ? s.level === tactics.length && validMisses && missed.length > 0 && s.hand >= 1 && s.hand <= 3
         : s.level === tactics.length ? s.hand === 0 && s.choice === null : s.hand >= 0 && s.hand < 3;
       if (Number.isInteger(s.level) && s.level >= 0 && s.level <= tactics.length &&
@@ -342,6 +357,16 @@ export function reviewTactic(state: TacticsState): TacticsState {
 export function startEndgame(state: TacticsState): TacticsState {
   if (!tacticsComplete(state)) return state;
   return freshHand({ ...state, endgameActive: true }, 0);
+}
+
+function canTrySetup(state: TacticsState): boolean {
+  return state.endgameActive && (state.hand === 1 || state.hand === 2) &&
+    isCorrect(state, endgame.hands[state.hand]);
+}
+
+export function startSetupHand(state: TacticsState): TacticsState {
+  if (!canTrySetup(state)) return state;
+  return freshHand({ ...state, endgameCompleted: true }, 3);
 }
 
 export function startLastFuse(state: TacticsState): TacticsState {
@@ -375,6 +400,7 @@ export function nextTactic(state: TacticsState): TacticsState {
     return leaveEndgame({ ...state, fuseCompleted: true });
   }
   if (correct && state.endgameActive) return leaveEndgame({ ...state, endgameCompleted: true });
+  if (state.endgameActive && state.hand >= 3) return freshHand(state, state.hand === 3 ? 4 : 3);
   if (correct) return freshHand({ ...state, level: state.level + 1 }, 0);
   return freshHand(state, state.hand === 1 ? 2 : 1);
 }
@@ -428,7 +454,8 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
   }
   const hand = skill.hands[state.hand], answered = state.choice !== null;
   const title = '<h2 id="tactic-title" tabindex="-1">' + skill.title + '</h2>';
-  const progress = inExtension(state) ? '<p>Two players · ' + (state.hand === 0 ? 'Guided hand' : 'Your check') + '</p>' :
+  const table = state.endgameActive && state.hand >= 3 ? "Five players" : "Two players";
+  const progress = inExtension(state) ? '<p>' + table + ' · ' + (state.hand === 0 ? 'Guided hand' : 'Your check') + '</p>' :
     state.reviewing ? '<p>Review hand</p>' : '<p>Tactic ' + (state.level + 1) + ' of ' + tactics.length + ' · ' +
     (state.hand === 0 ? 'Guided hand' : 'Your check') + '</p>';
   const rule = state.hand === 0 ? '<p>' + skill.rule + '</p>' : level === 3
@@ -441,14 +468,15 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
   let feedback = '';
   if (answered) {
     const correct = isCorrect(state, hand);
-    const playedExample = correct && state.endgameActive && state.hand > 0
+    const playedExample = canTrySetup(state)
       ? '<details><summary>See a played example</summary><p>At 22 points, a Blue clue let the partner play Blue 4 and draw the last card. Red 5 and Blue 5 finished the game at 25. On the same deal, playing Red 5 first left the same bots at 24.</p></details>' : '';
     const next = correct && state.reviewing ? 'Finish review' : correct ? (state.hand === 0 || (state.fuseActive && state.hand === 2) ? 'Try a new hand' :
       state.fuseActive ? 'Finish last fuse' : state.endgameActive ? 'Finish endgame' : state.level === tactics.length - 1 ? 'Finish tactics' : 'Next tactic') :
       state.hand === 0 ? 'Try again' : 'Try another hand';
+    const setup = canTrySetup(state) ? '<button class="btn" data-click="tactic-setup">Try a five-player hand</button>' : '';
     feedback = '<div class="practice-result"><h3 id="tactic-feedback" tabindex="-1">' +
       (correct ? 'Correct' : 'Look again') + '</h3><p>' + (correct ? hand.reason : hand.hint) +
-      '</p>' + playedExample + '<button class="btn primary" data-click="tactic-next">' + next + '</button></div>';
+      '</p>' + playedExample + '<button class="btn primary" data-click="tactic-next">' + next + '</button>' + setup + '</div>';
   }
   const back = inExtension(state) ? '<button class="btn" data-click="tactic-endgame-back">Back to tactics</button>' : '';
   return title + progress + rule + '<p>' + hand.facts + '</p><h3 id="tactic-question">' + hand.question +
