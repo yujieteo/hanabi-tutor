@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { counts, game, initEngine, moves, next, over, rank, score, suit } from "../dist/core.js";
+import { finalTurnOrder } from "../dist/table.js";
 import { best, scoreBreakdown } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
@@ -71,4 +72,32 @@ test("a final fuse loss ends the game immediately and can erase previously built
   assert.match(text, /20 points built/);
   assert.match(text, /third blown fuse reset the score to zero/);
   assert.match(text, /Turn 1<\/button>.*hindsight maximum, from 21 to 0/);
+});
+
+test("the final order follows each legal turn through the last drawer at every table size", () => {
+  for (const size of [2, 3, 4, 5]) {
+    game.humanCount = size;
+    for (let drawer = 0; drawer < size; drawer++) {
+      const handSize = size < 4 ? 5 : 4;
+      const h = Array.from({length: size}, (_, p) =>
+        Array.from({length: handSize}, (_, slot) => p * 5 + slot));
+      const before = { p: drawer, h, d: [0], t: [0, 0, 0, 0, 0], k: 6, f: 3, last: -1 };
+      assert.equal(finalTurnOrder({...before, d: [0, 5]}), "");
+      assert.match(finalTurnOrder(before), /Whoever draws it takes the last turn/);
+      let s = next(before, ["discard", 0]);
+      const ordered = Array.from({length: size}, (_, i) => (drawer + i + 1) % size);
+      for (let i = 0; i < size; i++) {
+        const remaining = ordered.slice(i);
+        assert.equal(s.p, remaining[0]);
+        const names = remaining.map(p => "Player " + (p + 1)).join(", then ");
+        assert.equal(finalTurnOrder(s), (remaining.length === 1 ? "Last turn" : "Final " + remaining.length + " turns") + " · " + names);
+        const target = (s.p + 1) % size;
+        s = next(s, ["rank", rank(s.h[target][0]), target]);
+      }
+      assert.ok(over(s));
+      assert.equal(finalTurnOrder(s), "");
+    }
+  }
+  game.humanCount = 1;
+  assert.equal(finalTurnOrder({...forced, p: 2}), "Final 3 turns · Bea, then You, then Alex");
 });

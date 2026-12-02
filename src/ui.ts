@@ -59,6 +59,7 @@ import {
   cardRow,
   dealGuide,
   discardGuide,
+  finalTurnOrder,
   pip,
   scaleLegend,
   shade,
@@ -701,11 +702,14 @@ function render() {
     ? "Your turn"
     : who(view) + "’s turn";
   const turnText = turnOwner + " · Turn " + turnNo;
+  const countdown = !game.ended || e ? finalTurnOrder(b) : "";
+  const description = countdown ? ' aria-describedby="turn-countdown"' : "";
   const turnLabel = game.local && !game.ended
-    ? '<h2 id="turn-owner" tabindex="-1">' + turnText + "</h2>"
-    : '<b id="turn-owner">' + turnText + "</b>";
+    ? '<h2 id="turn-owner" tabindex="-1"' + description + '>' + turnText + "</h2>"
+    : '<b id="turn-owner"' + description + '>' + turnText + "</b>";
   let html = '<header class="stats toolbar turn-bar">' + turnLabel + "<span>" + score(b) +
-    "/25 points · " + b.k + " clues · " + b.f + " fuses</span></header>";
+    "/25 points · " + b.k + " clues · " + b.f + " fuses</span>" +
+    (countdown ? '<p class="turn-countdown" id="turn-countdown">' + countdown + "</p>" : "") + "</header>";
   if (game.ended) {
     html += scoreBreakdown() + practiceEntry;
   }
@@ -754,8 +758,7 @@ function render() {
       '<div class="pile" data-tone="' + shade(i, v) + '"><span>' + pip(i) +
       suits[i] + "</span><b>" + v + "</b><small>" +
       (v === 5 ? "Complete" : "Next " + (v + 1)) + "</small></div>"
-    ).join("") + "</div><p><b>" + b.d.length + "</b> in deck" +
-    (b.last >= 0 ? " · " + b.last + " final turns" : "") + "</p>" +
+    ).join("") + "</div><p><b>" + b.d.length + "</b> in deck</p>" +
     (game.ended ? "" : "<details><summary>Remaining turns</summary>" +
       drawBudget(b, ctx.discards) + "</details>") +
     pileView(b, ctx, e ? (game.review ?? 0) : game.log.length) +
