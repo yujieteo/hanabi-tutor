@@ -787,7 +787,7 @@ function render() {
       ">Agreed guidelines</option></select></label>" + (row[`${key}Rated`]
         ? reviewLessons(e, row, key)
         : rankPair(row, e.rows, true, key, e.context.rules.human)) +
-      "<p>" + (row.a[0] === "discard" ? oddsText(row, key, e.context.rules, e.rows) :
+      "<p>" + (row.a[0] === "discard" ? oddsText(row, key, e.context.rules, e.rows, e.s) :
         key === "literal" && row.literalDetail ? row.literalDetail : row.detail) +
       "</p>" + compareMoves(e, key) + "</section>";
     if (b.d.length <= 3) {

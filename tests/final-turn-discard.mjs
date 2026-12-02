@@ -5,7 +5,7 @@ import { test } from "node:test";
 import {
   act, chooseBot, evaluate, game, initEngine, score, seatGuidelines, start,
 } from "../dist/core.js";
-import { selectionHint, whatToLearn } from "../dist/review.js";
+import { copyEvent, oddsText, selectionHint, whatToLearn } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
 
@@ -151,5 +151,57 @@ test("both equally strong scoring plays on the final fuse are accepted", () => {
         assert.equal(selectionHint(row, key), "");
       }
     }
+  }
+});
+
+test("final discards tie in value despite different copies, risks and reveals", () => {
+  for (const [seed, banked, bestDiscardRank, hindsightRank] of [
+    [58129438, 23, 1, 2], // A blind play could score, but loses value before the reveal.
+    [58040329, 18, 2, 2], // A known play gains a point.
+  ]) {
+    replayToFinal(seed, true);
+    assert.equal(score(game.s), banked);
+    for (const rated of [false, true]) {
+      const rows = evaluate(rated).rows.filter(row => row.a[0] === "discard");
+      assert.equal(rows.length, game.s.h[game.s.p].length);
+      for (const key of ["literal", "focus"]) {
+        assert.ok(rows.some(row => row[key + "CopyRisk"] === 0));
+        assert.ok(rows.some(row => row[key + "CopyRisk"] > 0));
+        for (const row of rows) {
+          assert.equal(row[key + "Restriction"], "");
+          if (!rated) continue;
+          assert.equal(row[key], banked);
+          assert.equal(row[key + "Deal"], banked);
+          assert.equal(row[key + "Rank"], bestDiscardRank);
+          assert.equal(row[key + "DealRank"], hindsightRank);
+        }
+      }
+    }
+  }
+});
+
+test("last-turn White 4 remains a real last copy but its discard banks 19", () => {
+  replayToFinal(18670553, true);
+  assert.equal(score(game.s), 19);
+  const rows = evaluate(true).rows;
+  const chosen = rows.find(row => row.a.join() === "discard,0");
+  assert.equal(game.s.h[game.s.p][0], 23); // White 4.
+  for (const key of ["literal", "focus"]) {
+    assert.equal(chosen[key + "CopyRisk"], 1);
+    assert.equal(chosen[key + "CopyLoss"], 2);
+    assert.equal(chosen[key + "Rank"], 1);
+    assert.equal(selectionHint(chosen, key), "");
+    assert.match(oddsText(chosen, key), /Every discard ends the game at 19/);
+  }
+  act(chosen.a);
+  const entry = game.log.at(-1);
+  assert.equal(score(game.s), 19);
+  assert.equal(game.s.last, 0);
+  assert.deepEqual(copyEvent(entry), { c: 23, last: true, reachable: true, loss: 2 });
+  for (const key of ["literal", "focus"]) {
+    const lesson = whatToLearn(entry, chosen, key);
+    assert.match(lesson, /Every discard ends the game at 19/);
+    assert.doesNotMatch(lesson, /put .+ points out of reach|safer discard/i);
+    assert.match(oddsText(chosen, key, entry.context.rules, rows, entry.s), /Every discard ends the game at 19/);
   }
 });

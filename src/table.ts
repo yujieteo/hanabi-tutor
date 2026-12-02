@@ -147,7 +147,7 @@ export function cardRow(
       const spent = allowed.every((id) => rank(id) <= b.t[suit(id)]);
       const playSecond = game.useSignal && ctx.relayTail === i &&
         p === (b.p + 1) % game.players;
-      const keep = game.useSignal && game.rules.fives && nums.length === 1 && nums[0] === 5;
+      const keep = b.last !== 1 && game.useSignal && game.rules.fives && nums.length === 1 && nums[0] === 5;
       const status = [
         signalled ? "Play now" : playSecond ? "Play second" : "",
         !signalled && !playSecond && ready ? "Ready" : spent ? "Spent" : keep ? "Keep" : "",
