@@ -719,7 +719,7 @@ function render() {
     ? '<h2 id="turn-owner" tabindex="-1"' + description + '>' + turnText + "</h2>"
     : '<b id="turn-owner"' + description + '>' + turnText + "</b>";
   let html = '<header class="stats toolbar turn-bar">' + turnLabel + "<span>" + score(b) +
-    "/25 points · " + b.k + " clues · " + b.f + " fuses</span>" +
+    "/25 points · " + b.k + (b.k === 1 ? " clue · " : " clues · ") + b.f + (b.f === 1 ? " fuse" : " fuses") + "</span>" +
     (countdown ? '<p class="turn-countdown" id="turn-countdown">' + countdown + "</p>" : "") + "</header>";
   if (game.ended) {
     html += scoreBreakdown() + practiceEntry;
@@ -798,7 +798,7 @@ function render() {
       ">Agreed guidelines</option></select></label>" + (row[`${key}Rated`]
         ? reviewLessons(e, row, key)
         : rankPair(row, e.rows, true, key, e.context.rules.human)) +
-      "<p>" + (row.a[0] === "discard" ? oddsText(row, key, e.context.rules, e.rows, e.s) :
+      "<p>" + (row.a[0] === "discard" || (row.a[0] === "play" && e.s.f === 1) ? oddsText(row, key, e.context.rules, e.rows, e.s) :
         key === "literal" && row.literalDetail ? row.literalDetail : row.detail) +
       "</p>" + compareMoves(e, key) + "</section>";
     if (b.d.length <= 3) {

@@ -452,6 +452,14 @@ export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = tru
   const [action, value, seat] = row.a;
   const finalHint = lastTurnHint(game.s, row, key);
   if (finalHint !== null) return finalHint;
+  const playOdds = publicPlayOdds(row, key);
+  if (action === "play" && game.s.last !== 1 && game.s.f === 1 && playOdds !== undefined && playOdds < 1 - 1e-10) {
+    const consequence = playOdds === 0 ? "This play will miss and end the game at zero." :
+      percentChance(1 - playOdds) + " chance to miss. A miss ends the game at zero.";
+    const sure = evaluate().rows.some(other => other.a[0] === "play" && other.a[1] !== value &&
+      (key === "literal" || !other.focusRestriction) && (publicPlayOdds(other, key) ?? 0) >= 1 - 1e-10);
+    return consequence + (sure ? " Another slot is certain to score." : "");
+  }
   const human = useHumanRule && key === "focus" && game.rules.human;
   const advice = human ? memoryAdvice() : null;
   const humanMove = advice?.a;
@@ -494,8 +502,6 @@ export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = tru
   }
   // The human rule and the rollout model can prefer different moves.
   if (humanMove?.join() === row.a.join()) return "";
-  const playOdds = key === "literal" ? row.literalPlayOdds ?? row.playOdds
-    : row.signalPlayOdds ?? row.playOdds;
   if (action === "play" && playOdds === 0) {
     return "None of this card’s possible identities fits a stack yet.";
   }
@@ -595,6 +601,10 @@ export function oddsText(
     }
     if (key === "focus" && row.signalPlayOdds !== undefined) {
       text += " With a truthful play signal: " + percentChance(row.signalPlayOdds) + ".";
+    }
+    const activeOdds = publicPlayOdds(row, key);
+    if (state.f === 1 && activeOdds !== undefined && activeOdds < 1 - 1e-10) {
+      text += " " + percentChance(1 - activeOdds) + " chance this play ends the game at zero.";
     }
   }
   if (row.a[0] === "discard") {
