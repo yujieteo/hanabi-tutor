@@ -996,7 +996,19 @@ test("the final clue changes recipient when the known scorer changes", () => {
     const before = tacticsView(hand);
     assert.match(before,/Choose who to clue/);
     assert.doesNotMatch(before,/id="tactic-feedback"/);
-    assert.ok(before.includes(i ? "Bea knows her Green 5" : "Dara knows her Blue 5"));
+    for (const flipped of [false, true]) {
+      const view = tacticsView({ ...hand, flipped });
+      const buttons = [...view.matchAll(/<button[^>]*aria-label="Clue 2 to (Bea|Dara)" aria-describedby="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)];
+      assert.deepEqual(buttons.map(button => button[1]), ["Bea", "Dara"]);
+      for (const [, player, description, body] of buttons) {
+        assert.ok(body.includes('id="' + description + '"'));
+        const five = player === "Bea" ? "Green 5" : "Blue 5";
+        assert.deepEqual(visibleFaces(body), ["White 2", five]);
+        assert.ok(body.includes(player === target ? "No known play" : "Knows " + five));
+      }
+      const graded = chooseTactic({ ...hand, flipped }, option({ ...hand, flipped }, "Clue 2 to " + target));
+      assert.match(tacticsView(graded), />Correct</);
+    }
     const answer = option(hand, "Clue 2 to " + target);
     const wrong = chooseTactic(hand,1-answer);
     assert.match(tacticsView(wrong),/Which teammate can already score/);

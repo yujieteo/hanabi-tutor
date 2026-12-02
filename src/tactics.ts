@@ -8,6 +8,7 @@ type TacticCard = [colour: string, rank: number];
 interface Hand {
   cards?: TacticCard[];
   receivedClue?: { colour: string; matches: boolean[]; selectSlot?: boolean };
+  recipients?: { cards: TacticCard[]; knowledge: string }[];
   choiceFaces?: [TacticCard[], TacticCard[]];
   slotLabels?: boolean;
   equallyLikely?: boolean;
@@ -247,8 +248,11 @@ const firstRecipientHand = 5;
 function recipientHand(ready: "Bea" | "Dara"): Hand {
   const beaReady = ready === "Bea";
   return {
-    facts: "Only you, Bea and Dara have turns left, in that order. One clue remains. Each holds a White 2 that a 2 clue would identify. " +
-      (beaReady ? "Bea knows her Green 5. Dara has no known play." : "Dara knows her Blue 5. Bea has no known play."),
+    facts: "You go first, then Bea, then Dara. One clue remains. Cluing 2 identifies White 2.",
+    recipients: [
+      { cards: [["White", 2], ["Green", 5]], knowledge: beaReady ? "Knows Green 5" : "No known play" },
+      { cards: [["White", 2], ["Blue", 5]], knowledge: beaReady ? "No known play" : "Knows Blue 5" },
+    ],
     stacks: [["White", 1], ["Green", 4], ["Blue", 4]],
     question: "Who needs the 2 clue so both teammates can score?",
     choices: ["Clue 2 to Bea", "Clue 2 to Dara"], correct: beaReady ? 1 : 0,
@@ -705,9 +709,18 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
     (state.hand === 0 ? 'Guided hand' : 'Your check') + '</p>';
   const rule = remembering ? (state.hand === firstRememberedHand ? '<p>' + rememberedColourRule + '</p>' : '<details><summary>Table agreement</summary><p>' + rememberedColourRule + '</p></details>') : state.hand === 0 ? '<p>' + skill.rule + '</p>' : level === 3
     ? '<details><summary>Table agreement</summary><p>' + skill.rule + '</p></details>' : '';
-  const choices = state.flipped ? [...hand.choices].reverse() : hand.choices;
+  const choices = state.flipped && !hand.recipients ? [...hand.choices].reverse() : hand.choices;
   const buttons = choices.map((label, i) => {
-    const attributes = choiceAttributes(state, i);
+    // Keep teammate choices in turn order, including when restoring a flipped hand.
+    const attributes = choiceAttributes(state, hand.recipients && state.flipped ? 1 - i : i);
+    const recipient = hand.recipients?.[i];
+    if (recipient) {
+      const id = "tactic-recipient-" + i;
+      return '<button type="button" class="btn setup-choice" aria-label="' + label + '" aria-describedby="' + id + '"' +
+        attributes + '><span class="setup-slot">' + label + '</span><span id="' + id + '">' +
+        '<span class="setup-faces">' + recipient.cards.map(tacticFace).join(" ") + '</span>' +
+        '<span class="recipient-knowledge">' + recipient.knowledge + '</span></span></button>';
+    }
     const faces = hand.choiceFaces?.[state.flipped ? 1 - i : i];
     if (!faces) return '<button type="button" class="btn"' + attributes + '>' +
       (hand.cards && state.hand > 0 ? 'Clue ' : '') + label + '</button>';
