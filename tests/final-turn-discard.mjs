@@ -247,6 +247,11 @@ test("literal replay compares the same legal moves regardless of action or table
       assert.ok(preview.includes("In hindsight</small><b>—</b>"));
       const lesson = whatToLearn(entry, row, "literal");
       assert.match(lesson, after === 1 ? /ranked first after the reveal/ : /miss used the last fuse/i);
+      assert.match(lessons, /data-skill="last-fuse"/);
+      if (after === 1) {
+        assert.match(lesson, /16.7% chance of scoring meant an average finish of 4/);
+        assert.match(lesson, /guaranteed 23/);
+      }
       assert.ok(row.focusRestriction);
       assert.ok(compareMoves(entry, "focus").includes("<td>" + label(state, row.a) + "</td><td>Outside policy</td>"));
       assert.ok(rankPair(row, rows, true, "focus", human).includes("outside policy"));
