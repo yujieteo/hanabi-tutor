@@ -242,7 +242,10 @@ function reviewFeedback(state: PracticeState, hand: ReviewHand): string {
     const percent = card.risk * 100;
     const display = percent > 0 && percent < 0.01 ? "&lt;0.01%" :
       percent < 100 && percent > 99.99 ? "&gt;99.99%" : Number(percent.toFixed(2)) + "%";
-    const consequence = card.slot === hand.safeSlot ? "" : "<p>" + card.explanation + "</p>";
+    const mean = card.expectedLoss > 0 && card.expectedLoss < 0.01
+      ? "&lt;0.01" : Number(card.expectedLoss.toFixed(2)).toString();
+    const consequence = card.slot === hand.safeSlot ? "" : "<p>" + card.explanation +
+      " On average this discard costs " + mean + (mean === "1" ? " reachable point." : " reachable points.") + "</p>";
     return "<li>Slot " + card.slot + " · " + display +
       " chance of losing a needed last copy." + consequence + "</li>";
   }).join("");

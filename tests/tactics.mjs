@@ -26,7 +26,7 @@ function option(state, label) {
   assert.equal(choices.length, 2);
   const match = choices.find(([, attributes, , content]) => {
     const name = attributes.match(/aria-label="([^"]+)"/)?.[1];
-    return name?.split(",")[0] === label || content === label;
+    return name === label || name?.startsWith(label + ", ") || content === label;
   });
   assert.ok(match, "Expected choice: " + label);
   return Number(match[2]);
@@ -737,6 +737,70 @@ test("each last-copy answer preserves the attainable score shown by its public e
         assert.ok(!html.includes(advice), "Feedback should appear after the choice");
       }
       assert.equal(safe, 1);
+    }
+  }
+});
+
+test("uncertain discard risks count physical copies and exclude unreachable ranks", () => {
+  const hands = [
+    { tops: { Red: 4, Blue: 4 }, labels: ["Blue 3 or Blue 4", "Red 4 or Red 5"],
+      copies: [["Blue 3", "Blue 4"], ["Red 4", "Red 5"]], risks: ["0/2", "1/2"] },
+    { tops: { Yellow: 4, Green: 4 }, labels: ["Yellow 4 or Yellow 5", "Green 3, Green 4 or Green 5"],
+      copies: [["Yellow 4", "Yellow 5"], ["Green 3", "Green 4", "Green 5"]], risks: ["1/2", "1/3"] },
+    { tops: { White: 4, Blue: 3 }, gone: ["Blue 4", 2], labels: ["Blue 3 or Blue 5", "White 4 or White 5"],
+      copies: [["Blue 3", "Blue 5"], ["White 4", "White 5"]], risks: ["0/2", "1/2"] },
+    { tops: { Red: 4, Blue: 4 }, gone: ["Blue 1", 1], labels: ["The blue card", "The red card"],
+      copies: [["Blue 1", "Blue 5"], ["Red 1", "Red 1", "Red 5"]], risks: ["1/2", "1/3"] },
+  ];
+  const idFor = face => {
+    const [colour, value] = face.split(" ");
+    return suits.indexOf(colour) * 5 + Number(value) - 1;
+  };
+  for (const [hand, example] of hands.entries()) {
+    for (const flipped of [false, true]) {
+      const reviewing = hand === 3;
+      const state = initialTactics(JSON.stringify({ level: reviewing ? 5 : 4, hand, choice: null,
+        flipped, missed: reviewing ? [4] : [], reviewing }));
+      const html = tacticsView(state).replaceAll("&nbsp;", " ");
+      assert.doesNotMatch(html, /id="tactic-feedback"|setup-odds|[01]\/[23]/);
+      const tops = Object.fromEntries([...html.matchAll(/class="stack-colour">([^<]+)<\/span>\s*<b class="stack-top">(\d+)<\/b>/g)]
+        .map(([, colour, top]) => [colour, Number(top)]));
+      assert.deepEqual(tops, example.tops);
+      const stacks = suits.map(colour => tops[colour] ?? 0);
+      const remaining = Array.from({ length: 25 }, (_, id) =>
+        counts[rank(id)] - Number(rank(id) <= stacks[Math.floor(id / 5)]));
+      if (example.gone) {
+        const [face, gone] = example.gone;
+        const id = idFor(face);
+        const row = [...html.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)]
+          .find(([, body]) => body.includes('class="discard-face">' + face + '<'));
+        assert.ok(row && row[1].includes(gone + ' of ' + counts[rank(id)] + ' discarded'));
+        remaining[id] -= gone;
+      }
+      const { loss } = material(stacks, remaining);
+      const buttons = [...html.matchAll(/<button\b([^>]*\bdata-choice="(\d+)"[^>]*)>([\s\S]*?)<\/button>/g)];
+      assert.equal(buttons.length, 2);
+      const risks = buttons.map(([, attrs, code, contents], index) => {
+        const i = flipped ? 1 - index : index;
+        const copies = visibleFaces(contents);
+        assert.deepEqual(copies, example.copies[i]);
+        assert.equal(Number(code), index);
+        assert.ok(attrs.includes('aria-label="' + example.labels[i] + '"'));
+        const description = attrs.match(/aria-describedby="([^"]+)"/)[1];
+        assert.ok(contents.includes('id="' + description + '"'));
+        const costly = copies.filter(face => loss[idFor(face)] > 0).length;
+        assert.equal(costly + "/" + copies.length, example.risks[i]);
+        return costly / copies.length;
+      });
+      const best = risks.indexOf(Math.min(...risks));
+      const correct = tacticsView(resume(chooseTactic(state, best)));
+      const wrong = tacticsView(resume(chooseTactic(state, 1 - best)));
+      assert.match(correct, /id="tactic-feedback"[^>]*>Correct</);
+      assert.match(wrong, /id="tactic-feedback"[^>]*>Look again</);
+      for (const fraction of example.risks) {
+        assert.ok(correct.includes(fraction));
+        assert.ok(!wrong.includes(fraction));
+      }
     }
   }
 });
