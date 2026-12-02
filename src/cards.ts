@@ -10,6 +10,17 @@ export const suit = (c: number) => Math.floor(c / 5),
   rank = (c: number) => c % 5 + 1,
   name = (c: number) => suits[suit(c)] + " " + rank(c),
   copy = <T>(value: T): T => structuredClone(value);
+export function groupedFaces(ids: readonly number[]): string | undefined {
+  if (ids.length < 4) return;
+  if (ids.every(id => rank(id) === rank(ids[0]))) {
+    const colours = ids.length === suits.length ? "any colour" : ids.map(id => suits[suit(id)]).join(", ");
+    return "Rank " + rank(ids[0]) + " · " + colours;
+  }
+  if (ids.every(id => suit(id) === suit(ids[0]))) {
+    return suits[suit(ids[0])] + " · " + (ids.length === 5 ? "any rank" : "ranks " + ids.map(rank).join(", "));
+  }
+}
+
 export const colours = 5;
 export function material(stacks: number[], remaining: number[]) {
   const tops = stacks.map((top, i) => {

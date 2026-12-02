@@ -139,3 +139,28 @@ test("either replay choice can appear first without changing the original slots 
     }
   }
 });
+
+test("a rank clue spanning four colours retains the unequal odds of the original hand", (t) => {
+  let seed = 9797291;
+  t.mock.method(Math, "random", () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32));
+  game.players = 2;
+  game.rules = seatGuidelines(2, "human");
+  game.useSignal = true;
+  start();
+  while (!over(game.s)) act(chooseBot());
+  const hand = createPersonalPractice(game.log, 0, 16);
+  assert.equal(hand.turn, 17);
+  const [fours, ones] = hand.cards;
+  assert.deepEqual(fours.possibilities, [3, 8, 13, 18]);
+  assert.deepEqual(fours.losses, [0, 0, 0, 2]);
+  assert.equal(fours.risk, 1 / 6);
+  assert.equal(ones.risk, 0);
+  const exercise = initialReviewPractice(hand, 16);
+  const before = practiceView(exercise);
+  assert.match(before, /Rank 4 · Red, Yellow, Green, Blue/);
+  assert.match(before, /Rank 1 · any colour/);
+  assert.doesNotMatch(before, /16.67%|last reachable copy/);
+  const after = practiceView(commitPractice(choosePracticeCard(exercise, ones.slot)));
+  assert.match(after, /16.67% chance/);
+  assert.match(after, /Blue 4 is the last reachable copy/);
+});

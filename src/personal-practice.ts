@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { counts, material, name, rank, suit, suits } from "./cards.js";
+import { counts, groupedFaces, material, name, rank, suit, suits } from "./cards.js";
 import { rememberedColour, remembersColour } from "./conventions.js";
 import { distribution } from "./probability.js";
 import type { LogEntry } from "./types.js";
@@ -88,7 +88,13 @@ export function createPersonalPractice(
     const cards: PracticeCard[] = [];
     for (const [slot, row] of law.prob.entries()) {
       const possibilities = row.flatMap((weight, id) => weight > 0 ? [id] : []);
-      if (!possibilities.length || possibilities.length > 3) continue;
+      if (!possibilities.length || (possibilities.length > 3 && !groupedFaces(possibilities))) continue;
+      let explanation = possibilities.map(id => explain(id, loss[id], remaining, tops, s.t)).join(" ");
+      if (possibilities.length > 3 && possibilities.every(id => loss[id] === 0)) {
+        const reasons = new Set(possibilities.map(id => rank(id) <= s.t[suit(id)] ? "already built" :
+          rank(id) > tops[suit(id)] ? "blocked by a missing rank" : "still available in another copy"));
+        explanation = "Every possible card is " + new Intl.ListFormat("en", { type: "disjunction" }).format(reasons) + ".";
+      }
       cards.push({
         slot: slot + 1,
         possibilities,
@@ -98,7 +104,7 @@ export function createPersonalPractice(
         risk: possibilities.every((id) => loss[id] > 0) ? 1 :
           possibilities.reduce((sum, id) => sum + (loss[id] ? row[id] : 0), 0),
         expectedLoss: possibilities.reduce((sum, id) => sum + row[id] * loss[id], 0),
-        explanation: possibilities.map((id) => explain(id, loss[id], remaining, tops, s.t)).join(" "),
+        explanation,
       });
     }
     for (const safe of cards.filter((card) => !card.risk)) {
