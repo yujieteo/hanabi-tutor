@@ -162,6 +162,7 @@ test("a rank clue spanning four colours retains the unequal odds of the original
   assert.doesNotMatch(before, /16.67%|last reachable copy/);
   const after = practiceView(commitPractice(choosePracticeCard(exercise, ones.slot)));
   assert.match(after, /16.67% chance/);
+  assert.match(after, /On average this discard costs 0\.33 reachable points/);
   assert.match(after, /Blue 4 is the last reachable copy/);
 });
 

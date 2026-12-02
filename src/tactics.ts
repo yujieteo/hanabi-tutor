@@ -10,6 +10,7 @@ interface Hand {
   choiceFaces?: [TacticCard[], TacticCard[]];
   slotLabels?: boolean;
   equallyLikely?: boolean;
+  showUnseenCopies?: boolean;
   stacks?: [colour: string, top: number][];
   discards?: [colour: string, rank: number, discarded: number][];
   facts?: string;
@@ -193,35 +194,45 @@ const tactics: Tactic[] = [
   },
   {
     title: "Weigh an uncertain discard",
-    rule: "For each possible face, ask whether losing it costs a reachable point. Add the chances of the faces that do.",
+    rule: "Count the copies that would cost a point. Divide by all the copies the slot could hold.",
     hands: [
       {
-        facts: "Red and Blue are built to 4. Each card below has two equally likely faces. There is only one 5 per colour.",
+        stacks: [["Red", 4], ["Blue", 4]],
+        choiceFaces: [[["Blue", 3], ["Blue", 4]], [["Red", 4], ["Red", 5]]],
+        showUnseenCopies: true,
         question: "Which discard has less chance of losing a point?",
         choices: ["Blue 3 or Blue 4", "Red 4 or Red 5"], correct: 0,
         hint: "Find the option where every possible rank has already scored.",
-        reason: "Both blue ranks are built. The red card has a one-in-two chance of being the needed 5.",
+        reason: "Both blue faces are built. The chance of losing a point is 0/2 for Blue and 1/2 for Red because Red 5 still scores.",
       },
       {
-        facts: "Yellow and Green are built to 4. Within each slot, its listed faces are equally likely.",
+        stacks: [["Yellow", 4], ["Green", 4]],
+        choiceFaces: [[["Yellow", 4], ["Yellow", 5]], [["Green", 3], ["Green", 4], ["Green", 5]]],
+        showUnseenCopies: true,
         question: "If you must discard, which slot risks a point less often?",
         choices: ["Yellow 4 or Yellow 5", "Green 3, Green 4 or Green 5"], correct: 1,
         hint: "Count the needed faces out of all equally likely faces in each slot.",
-        reason: "Only the 5 costs a point. Its chance is one in three for Green and one in two for Yellow.",
+        reason: "Only a 5 costs a point. The chance of losing it is 1/3 for Green and 1/2 for Yellow.",
       },
       {
-        facts: "White is built to 4. Blue is built to 3, but both Blue 4s are gone. Each pair of faces is equally likely.",
+        stacks: [["White", 4], ["Blue", 3]],
+        discards: [["Blue", 4, 2]],
+        choiceFaces: [[["Blue", 3], ["Blue", 5]], [["White", 4], ["White", 5]]],
+        showUnseenCopies: true,
         question: "Which discard is safer?",
         choices: ["Blue 3 or Blue 5", "White 4 or White 5"], correct: 0,
         hint: "Before counting a 5 as a loss, check whether its 4 survives.",
-        reason: "Blue 3 is built and Blue 5 is blocked. White 5 still scores, so the white card risks a point half the time.",
+        reason: "Blue has zero risk (0/2). Its 3 is built and its 5 is blocked. White has a 1/2 chance of losing its 5.",
       },
       {
-        facts: "Red and Blue are built to 4. Your red card could be either of two Red 1s or the Red 5. Your blue card could be the remaining Blue 1 or Blue 5. Within each colour, each listed copy is equally likely.",
+        stacks: [["Red", 4], ["Blue", 4]],
+        discards: [["Blue", 1, 1]],
+        choiceFaces: [[["Blue", 1], ["Blue", 5]], [["Red", 1], ["Red", 5]]],
+        showUnseenCopies: true,
         question: "Which discard has the smaller chance of losing a point?",
         choices: ["The blue card", "The red card"], correct: 1,
         hint: "Two possible faces need not have equal chances.",
-        reason: "Only a 5 costs a point. One of three red copies is a 5. One of two blue copies is a 5.",
+        reason: "Only a 5 costs a point. Two possible Red 1s make the red risk 1/3. One possible Blue 1 makes the blue risk 1/2.",
       },
     ],
   },
@@ -469,6 +480,17 @@ function discardView(hand: Hand): string {
     '<ul role="list" aria-label="Relevant cards">' + items + '</ul></section>';
 }
 
+// In these teaching hands the candidate sets are disjoint, all other own slots
+// are known, and no visible hand contains any of the listed candidate faces.
+function possibleCopies(hand: Hand, faces: TacticCard[]): TacticCard[] {
+  return faces.flatMap(card => {
+    const [colour, rank] = card;
+    const top = hand.stacks?.find(stack => stack[0] === colour)?.[1] ?? 0;
+    const gone = hand.discards?.find(discard => discard[0] === colour && discard[1] === rank)?.[2] ?? 0;
+    return Array<TacticCard>(counts[rank] - Number(rank <= top) - gone).fill(card);
+  });
+}
+
 function clueHandView(state: TacticsState, hand: Hand): string {
   if (!hand.cards) return "";
   const colourChoice = state.hand > 0 && state.choice !== null
@@ -527,8 +549,12 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
     const names = faces.map(([colour, value]) => colour + ' ' + value).join(' or ');
     const accessible = hand.slotLabels ? label + ', ' + names + (showOdds ? ', equally likely' : '') : label;
     const slot = hand.slotLabels ? '<span class="setup-slot">' + label + '</span>' : '';
-    return '<button type="button" class="btn setup-choice" aria-label="' + accessible + '"' + attributes + '>' +
-      slot + '<span class="setup-faces">' + faces.map(tacticFace).join('<span class="setup-or">or</span>') +
+    const copies = hand.showUnseenCopies ? possibleCopies(hand, faces) : faces;
+    const description = 'tactic-copies-' + i;
+    return '<button type="button" class="btn setup-choice" aria-label="' + accessible + '"' +
+      (hand.showUnseenCopies ? ' aria-describedby="' + description + '"' : '') + attributes + '>' +
+      slot + '<span class="setup-faces"' + (hand.showUnseenCopies ? ' id="' + description + '"' : '') + '>' +
+      copies.map(tacticFace).join('<span class="setup-or">or</span>') +
       '</span>' + (showOdds ? '<small class="setup-odds">Equally likely</small>' : '') + '</button>';
   }).join('');
   const actions = state.hand === 0 && hand.cards ? '' :
@@ -548,7 +574,9 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
   }
   const back = inExtension(state) ? '<button class="btn" data-click="tactic-endgame-back">Back to tactics</button>' : '';
   const facts = hand.facts && hand.choiceFaces ? hand.facts.replace(/(Red|Yellow|Green|Blue|White) ([1-5])\b/g, "$1&nbsp;$2") : hand.facts;
-  return title + progress + rule + (facts ? '<p>' + facts + '</p>' : '') + stackView(hand) + discardView(hand) +
+  const copyFacts = hand.showUnseenCopies
+    ? '<p>Your other slots are known. Your clues and visible cards leave the unseen copies shown, equally likely within each slot.</p>' : '';
+  return title + progress + rule + copyFacts + (facts ? '<p>' + facts + '</p>' : '') + stackView(hand) + discardView(hand) +
     '<h3 id="tactic-question">' + hand.question +
     '</h3>' + clueHandView(state, hand) + actions + feedback + '<div class="buttons">' + back + close + '</div>';
 }
