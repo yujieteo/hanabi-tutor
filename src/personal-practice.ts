@@ -24,6 +24,32 @@ export interface PersonalPracticeCase {
   cards: PracticeCard[];
 }
 
+// Each seat keeps its own history for the current deal. Slot numbers can
+// change after a draw while the publicly knowable discard decision stays the same.
+export interface PracticeHistory {
+  turns: Set<number>;
+  decisions: Set<string>;
+}
+
+export function emptyPracticeHistory(): PracticeHistory {
+  return { turns: new Set(), decisions: new Set() };
+}
+
+function decisionKey(cards: readonly PracticeCard[]): string {
+  const keys = cards.map(card => {
+    const outcomes = card.possibilities.map((id, i) => [id, card.losses[i]])
+      .sort((a, b) => a[0] - b[0]);
+    // Equivalent sums of probabilities can differ by floating-point roundoff.
+    return JSON.stringify([outcomes, card.risk.toPrecision(15)]);
+  });
+  return JSON.stringify(keys.sort());
+}
+
+export function recordPractice(history: PracticeHistory, hand: PersonalPracticeCase): void {
+  history.turns.add(hand.turn);
+  history.decisions.add(decisionKey(hand.cards));
+}
+
 // Walk the slot back through draws so a replacement never inherits a clue.
 function clueForCard(log: readonly LogEntry[], index: number, seat: number, slot: number, id: number): PracticeCard["clue"] {
   for (let i = index - 1; i >= 0; i--) {
@@ -59,7 +85,7 @@ function explain(id: number, loss: number, remaining: number[], tops: number[], 
 // The caller selects the reviewing human's seat. Only pre-turn public evidence
 // enters this exercise, including the other hands visible to that seat.
 export function createPersonalPractice(
-  log: readonly LogEntry[], seat: number, selectedIndex: number | null = null,
+  log: readonly LogEntry[], seat: number, selectedIndex: number | null = null, history?: PracticeHistory,
 ): PersonalPracticeCase | null {
   let best: PersonalPracticeCase | null = null;
   let shortest = Infinity;
@@ -69,6 +95,7 @@ export function createPersonalPractice(
     indices.unshift(selectedIndex);
   }
   for (const index of indices) {
+    if (history?.turns.has(index + 1)) continue;
     const entry = log[index];
     const { s, discards, literalPossible, rules, lastSignal, relayTail, players } = entry.context;
     if (s.p !== seat || s.k >= 8 || lastSignal !== null || relayTail >= 0 || rules.coded) continue;
@@ -111,6 +138,7 @@ export function createPersonalPractice(
       for (const other of cards.filter((card) => card.risk > 0)) {
         const length = safe.possibilities.length + other.possibilities.length;
         if (length >= shortest) continue;
+        if (history?.decisions.size && history.decisions.has(decisionKey([safe, other]))) continue;
         shortest = length;
         best = {
           turn: index + 1, players, clues: s.k, stacks: s.t.slice(), discards: discards.slice(),

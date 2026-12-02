@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { initialTactics, chooseTactic, nextTactic, reviewTactic, tacticsComplete, tacticsView, type TacticsState } from "./tactics.js";
-import { createPersonalPractice, type PersonalPracticeCase } from "./personal-practice.js";
+import { createPersonalPractice, emptyPracticeHistory, recordPractice, type PracticeHistory, type PersonalPracticeCase } from "./personal-practice.js";
 import { initialReviewPractice, choosePracticeCard, commitPractice, initialPractice, nextPractice, practiceView, type PracticeRound, type PracticeState } from "./transfer.js";
 import { initEngine } from "./engine.js";
 import type {
@@ -562,12 +562,13 @@ const tacticsKey = "hanabi-tactics-v1";
 let savedTactics: string | null = null;
 let tactics: TacticsState | null = null;
 let tacticsHand: PersonalPracticeCase | null = null;
+const practisedBySeat = new Map<number, PracticeHistory>();
 let tableNeedsUpdate = false;
 
-function currentPlayersExercise(): PersonalPracticeCase | null {
+function currentPlayersExercise(history?: PracticeHistory): PersonalPracticeCase | null {
   const seat = liveReviewSeat();
   if (botSeat(seat) || (!game.ended && (game.curtain || game.autoPicking))) return null;
-  return createPersonalPractice(game.log, seat, game.ended ? explicitReviewIndex : null);
+  return createPersonalPractice(game.log, seat, game.ended ? explicitReviewIndex : null, history);
 }
 
 function updateTactics(state: TacticsState, focusId: string): void {
@@ -576,10 +577,11 @@ function updateTactics(state: TacticsState, focusId: string): void {
   tactics = state;
   savedTactics = JSON.stringify(state);
   try { window.localStorage.setItem(tacticsKey, savedTactics); } catch { /* Resume in memory. */ }
-  tacticsHand = tacticsComplete(state) ? currentPlayersExercise() : null;
+  const history = practisedBySeat.get(liveReviewSeat());
+  tacticsHand = tacticsComplete(state) ? currentPlayersExercise(history) : null;
   panel.setAttribute("aria-labelledby", "tactic-title");
-  panel.innerHTML = tacticsView(state, tacticsHand?.turn);
-  document.getElementById(focusId)?.focus();
+  panel.innerHTML = tacticsView(state, tacticsHand?.turn, !tacticsHand && !!history?.turns.size);
+  (document.getElementById(focusId) ?? document.getElementById("tactic-title"))?.focus();
 }
 
 function showPractice(focusId: string): void {
@@ -882,6 +884,7 @@ function selectElement(id: string): HTMLSelectElement {
   return element;
 }
 function newGame(): void {
+  practisedBySeat.clear();
   explicitReviewIndex = null;
   stopHistoryRatings();
   selectedCard = null;
@@ -908,7 +911,7 @@ function connectControls(): void {
       if (tactics) updateTactics(reviewTactic(tactics), "tactic-title");
     },
     "tactic-personal"() {
-      if (!tactics || !tacticsHand || practice) return;
+      if (!tactics || !tacticsHand || practice || botSeat(liveReviewSeat()) || (!game.ended && (game.curtain || game.autoPicking))) return;
       practice = initialReviewPractice(tacticsHand, game.ended ? explicitReviewIndex : null);
       showPractice("practice-title");
     },
@@ -929,6 +932,13 @@ function connectControls(): void {
       const input = document.getElementById("practice-reason");
       if (input instanceof HTMLInputElement) practice.reason = input.value;
       practice = commitPractice(practice);
+      const hand = practice.reviewHand;
+      if (practice.committed && hand && hand.source !== "sample") {
+        const seat = liveReviewSeat();
+        const history = practisedBySeat.get(seat) ?? emptyPracticeHistory();
+        recordPractice(history, hand);
+        practisedBySeat.set(seat, history);
+      }
       if (!practice.reviewHand && practice.index === 1 && practice.committed) {
         nextPracticeRound = practice.round === 0 ? 1 : 0;
         try {
