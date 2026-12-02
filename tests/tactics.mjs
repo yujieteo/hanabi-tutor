@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { counts, material, rank, suits } from "../dist/cards.js";
 import { shade } from "../dist/table.js";
 import { initEngine, next, over, score } from "../dist/engine.js";
-import { solvedRememberedColour, chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, leaveEndgame, startRememberedColour, leaveRememberedColour, startTurnCount, leaveTurnCount, tacticsView } from "../dist/tactics.js";
+import { solvedRememberedColour, chooseTactic, initialTactics, nextTactic, reviewTactic, startEndgame, startLastFuse, startSetupHand, startRecipientHand, leaveEndgame, startRememberedColour, leaveRememberedColour, startTurnCount, leaveTurnCount, tacticsView } from "../dist/tactics.js";
 
 // Expected actions come from the stacks, public copy counts and table agreement
 // in each position. Match the card or clue so button order can change.
@@ -512,11 +512,11 @@ test("the five-player hand is optional after either solved two-player endgame ch
 
 test("only a completed, active endgame may restore the optional hands", (t) => {
   t.mock.method(Math, "random", () => 0.75);
-  for (const hand of [3, 4]) {
+  for (const hand of [3, 4, 5, 6]) {
     const saved = { level: 5, hand, choice: 1, flipped: true, missed: [], reviewing: false,
       endgameActive: true, endgameCompleted: true, fuseActive: false, fuseCompleted: false };
     assert.deepEqual(initialTactics(JSON.stringify(saved)), saved);
-    for (const corrupt of [{ endgameCompleted: false }, { endgameActive: false }, { level: 4 }, { hand: 5 }]) {
+    for (const corrupt of [{ endgameCompleted: false }, { endgameActive: false }, { level: 4 }, { hand: 7 }]) {
       assert.deepEqual(initialTactics(JSON.stringify({ ...saved, ...corrupt })), initialTactics());
     }
   }
@@ -985,4 +985,27 @@ test("the turn-count drill is optional and validates the saved table size", () =
     assert.equal(restored.level, 0);
   }
   assert.equal(initialTactics(JSON.stringify({ ...guide, hand: 1 })).hand, 1);
+});
+
+test("the final clue changes recipient when the known scorer changes", () => {
+  const setup = initialTactics(JSON.stringify({level:5, hand:3, choice:null, flipped:false,
+    endgameActive:true, endgameCompleted:true, missed:[]}));
+  assert.equal(startRecipientHand(setup),setup);
+  let hand = resume(startRecipientHand(chooseTactic(setup, option(setup,"Play slot 4"))));
+  for (const [i, target] of ["Bea","Dara"].entries()) {
+    const before = tacticsView(hand);
+    assert.match(before,/Choose who to clue/);
+    assert.doesNotMatch(before,/id="tactic-feedback"/);
+    assert.ok(before.includes(i ? "Bea knows her Green 5" : "Dara knows her Blue 5"));
+    const answer = option(hand, "Clue 2 to " + target);
+    const wrong = chooseTactic(hand,1-answer);
+    assert.match(tacticsView(wrong),/Which teammate can already score/);
+    hand = resume(nextTactic(wrong));
+    assert.equal(hand.hand,5+i);
+    const correct = chooseTactic(hand,option(hand,"Clue 2 to " + target));
+    assert.match(tacticsView(correct),/>Correct</);
+    hand = resume(nextTactic(correct));
+  }
+  assert.equal(hand.endgameActive,false);
+  assert.equal(hand.endgameCompleted,true);
 });
