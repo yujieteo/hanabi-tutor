@@ -28,6 +28,8 @@ cp LICENSE "$stage/site/LICENSE.txt"
 cp "$wasm" "$stage/site/engine.wasm"
 wasm2js "$wasm" --all-features -O2 -o "$stage/site/hanabi_engine_fallback.js"
 
+node scripts/bundle.mjs "$stage/site"
+
 # Only replace the previously built site after both toolchains have succeeded.
 if [ -e dist ]; then mv dist "$stage/previous"; fi
 if ! mv "$stage/site" dist; then

@@ -16,5 +16,11 @@ jobs:
           curl --fail http://localhost:8080/worker.js -o /tmp/hanabi-worker.js
           curl --fail http://localhost:8080/engine.wasm -o /tmp/hanabi.wasm
           node -e "WebAssembly.instantiate(require('node:fs').readFileSync('/tmp/hanabi.wasm')).then(({instance})=>require('node:assert/strict').equal(instance.exports.engine_playable(0,0),1))"
+      - name: Deal a hand in Chrome
+        run: |
+          google-chrome --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
+            --virtual-time-budget=10000 --dump-dom http://localhost:8080/ > /tmp/hanabi-board.html
+          grep -q 'id="hand-0-slot-0"' /tmp/hanabi-board.html
+          grep -q 'Your turn' /tmp/hanabi-board.html
       - if: always()
         run: docker compose down

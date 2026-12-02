@@ -12,7 +12,7 @@ RUN npm ci --ignore-scripts
 COPY tsconfig.json LICENSE ./
 COPY src ./src
 COPY public ./public
-COPY scripts/build.sh ./scripts/build.sh
+COPY scripts/build.sh scripts/bundle.mjs ./scripts/
 COPY --from=rust-build /build/engine/target/wasm32-unknown-unknown/release/hanabi_engine.wasm /tmp/engine.wasm
 ARG HANABI_ENGINE_MODE=native
 RUN HANABI_ENGINE_MODE="$HANABI_ENGINE_MODE" npm run build -- /tmp/engine.wasm
