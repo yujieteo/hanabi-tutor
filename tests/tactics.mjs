@@ -14,11 +14,14 @@ const solutions = [
 ];
 
 function option(state, label) {
-  const choices = [...tacticsView(state).matchAll(/data-choice="(\d+)"[^>]*>([^<]+)<\/button>/g)];
+  const choices = [...tacticsView(state).matchAll(/<button\b([^>]*\bdata-choice="(\d+)"[^>]*)>([\s\S]*?)<\/button>/g)];
   assert.equal(choices.length, 2);
-  const match = choices.find(([, , text]) => text === label);
+  const match = choices.find(([, attributes, , content]) => {
+    const name = attributes.match(/aria-label="([^"]+)"/)?.[1];
+    return name?.split(",")[0] === label || content === label;
+  });
   assert.ok(match, "Expected choice: " + label);
-  return Number(match[1]);
+  return Number(match[2]);
 }
 
 function resume(state) {
@@ -149,4 +152,52 @@ test("targeted review independently clears each missed skill on a fresh hand", (
     assert.equal(state.level, solutions.length);
   }
   assert.doesNotMatch(tacticsView(state), /data-click="tactic-review"/);
+});
+
+test("a saved clue choice still refers to the same hand slot in either displayed order", () => {
+  for (const flipped of [false, true]) {
+    for (const correct of [false, true]) {
+      // v1.8 stored the index of the shuffled button list.
+      const previousChoice = Number(correct !== flipped);
+      const saved = { level: 3, hand: 0, choice: previousChoice, flipped,
+        missed: correct ? [] : [3], reviewing: false };
+      const restored = initialTactics(JSON.stringify(saved));
+      assert.equal(option(restored, correct ? "Slot 3" : "Slot 1"), previousChoice);
+      assert.match(tacticsView(restored), correct ? />Correct</ : />Look again</);
+      assert.equal(nextTactic(restored).hand, correct ? 1 : 0);
+    }
+  }
+});
+
+test("all clue positions present the teammate's actual slots in physical order", () => {
+  const positions = [
+    ["Red 4", "Yellow 1", "Red 2", "Blue 3"],
+    ["Blue 2", "Blue 4", "Green 2", "Yellow 1"],
+    ["Red 3", "White 4", "Red 5", "White 2"],
+    ["Green 2", "Yellow 5", "Green 4", "Yellow 3"],
+  ];
+  for (const [hand, faces] of positions.entries()) {
+    const reviewing = hand === 3;
+    for (const flipped of [false, true]) {
+      const state = initialTactics(JSON.stringify({ level: reviewing ? 5 : 3, hand,
+        choice: null, flipped, missed: reviewing ? [3] : [], reviewing }));
+      const before = tacticsView(state);
+      const row = before.match(/<ol\b[^>]*class="[^"]*\btactic-hand\b[^"]*"[^>]*>([\s\S]*?)<\/ol>/);
+      assert.ok(row, "Expected an ordered teammate hand");
+      const slots = [...row[1].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)];
+      assert.equal(slots.length, faces.length);
+      for (const [index, face] of faces.entries()) {
+        const card = slots[index][0];
+        const [colour, rank] = face.split(" ");
+        assert.ok(card.includes('class="tactic-slot">Slot ' + (index + 1) + '<'));
+        assert.ok(card.includes('class="tactic-colour">' + colour + '<'));
+        assert.ok(card.includes('class="tactic-rank">' + rank + '<'));
+        const clued = hand === 0 && colour === "Red";
+        assert.equal(card.includes('data-click="tactic-choice"'), clued);
+        assert.equal(card.includes('>Clued<'), clued);
+        if (clued) assert.ok(card.includes('aria-label="Slot ' + (index + 1) + ", " + face + ', clued"'));
+      }
+      assert.doesNotMatch(before, /id="tactic-feedback"/);
+    }
+  }
 });

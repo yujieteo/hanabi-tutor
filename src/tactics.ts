@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { suits } from "./cards.js";
+import { shade } from "./table.js";
+
+type TacticCard = [colour: string, rank: number];
+
 interface Hand {
+  cards?: TacticCard[];
   facts: string;
   question: string;
   choices: [string, string];
@@ -125,28 +131,32 @@ const tactics: Tactic[] = [
     rule: "Your table agrees that a colour clue to the next player asks them to play the rightmost matching card.",
     hands: [
       {
-        facts: "Red needs a 2. Your Red clue marks exactly two cards in the next hand, Red 4 in slot 1 and Red 2 in slot 3.",
+        facts: "Red needs a 2. You clue Red.",
+        cards: [["Red", 4], ["Yellow", 1], ["Red", 2], ["Blue", 3]],
         question: "Which slot does the clue ask them to play?",
         choices: ["Slot 1", "Slot 3"], correct: 1,
         hint: "Read the marked slots from left to right.",
         reason: "Slot 3 is the rightmost red match and its Red 2 is ready.",
       },
       {
-        facts: "Same table agreement. Blue and Green both need a 2. The next hand, left to right, is Blue 2, Blue 4, Green 2.",
+        facts: "Blue and Green both need a 2.",
+        cards: [["Blue", 2], ["Blue", 4], ["Green", 2], ["Yellow", 1]],
         question: "Which colour clue asks for a ready card?",
         choices: ["Clue Green", "Clue Blue"], correct: 0,
         hint: "Imagine the rightmost card each clue would mark.",
         reason: "Green points to the ready Green 2. Blue points to Blue 4.",
       },
       {
-        facts: "Same table agreement. Red needs a 3 and White needs a 2. The next hand, left to right, is Red 3, White 4, Red 5, White 2.",
+        facts: "Red needs a 3. White needs a 2.",
+        cards: [["Red", 3], ["White", 4], ["Red", 5], ["White", 2]],
         question: "Which clue sets up a play?",
         choices: ["Clue Red", "Clue White"], correct: 1,
         hint: "A ready card on the left can share its colour with a later card.",
         reason: "White points to the ready 2. Red points to the 5.",
       },
       {
-        facts: "Yellow needs a 3 and Green needs a 2. The next hand, left to right, is Green 2, Yellow 5, Green 4, Yellow 3.",
+        facts: "Yellow needs a 3. Green needs a 2.",
+        cards: [["Green", 2], ["Yellow", 5], ["Green", 4], ["Yellow", 3]],
         question: "Which colour clue sets up a play?",
         choices: ["Clue Yellow", "Clue Green"], correct: 0,
         hint: "Check the last card each colour clue marks.",
@@ -260,6 +270,29 @@ export function nextTactic(state: TacticsState): TacticsState {
   return freshHand(state.level, state.hand === 1 ? 2 : 1, state.missed, state.reviewing);
 }
 
+function choiceAttributes(state: TacticsState, index: number): string {
+  const selection = state.choice === null ? "" : ' disabled aria-pressed="' + (state.choice === index) + '"';
+  return ' data-click="tactic-choice" data-choice="' + index + '"' + selection;
+}
+
+function clueHandView(state: TacticsState, hand: Hand): string {
+  if (!hand.cards) return "";
+  const row = hand.cards.map(([colour, value], index) => {
+    const suit = suits.indexOf(colour), slot = "Slot " + (index + 1);
+    const answer = state.hand === 0 ? hand.choices.indexOf(slot) : -1;
+    const card = ' class="tactic-hand-card" data-suit="' + suit + '"';
+    const face = '<span class="tactic-slot">' + slot + '</span><span class="tactic-face" data-tone="' +
+      shade(suit, value) + '"><span class="tactic-colour">' + colour +
+      '</span> <span class="tactic-rank">' + value + '</span></span>';
+    if (answer < 0) return '<li><span' + card + '>' + face + '</span></li>';
+    const buttonIndex = state.flipped ? 1 - answer : answer;
+    return '<li><button type="button"' + card + ' data-marked="true" aria-label="' + slot + ', ' +
+      colour + ' ' + value + ', clued"' + choiceAttributes(state, buttonIndex) + '>' + face +
+      '<span class="tactic-mark">Clued</span></button></li>';
+  }).join("");
+  return '<p id="tactic-hand-label">Next player’s hand</p><ol class="tactic-hand" role="list" aria-labelledby="tactic-hand-label">' + row + '</ol>';
+}
+
 export function tacticsView(state: TacticsState): string {
   const close = '<button class="btn" data-click="tactic-close">Back to table</button>';
   const level = skillIndex(state), skill = tactics[level];
@@ -278,8 +311,9 @@ export function tacticsView(state: TacticsState): string {
     ? '<details><summary>Table agreement</summary><p>' + skill.rule + '</p></details>' : '';
   const choices = state.flipped ? [...hand.choices].reverse() : hand.choices;
   const buttons = choices.map((label, i) =>
-    '<button type="button" class="btn" data-click="tactic-choice" data-choice="' + i + '"' +
-    (answered ? ' disabled aria-pressed="' + (state.choice === i) + '"' : '') + '>' + label + '</button>').join('');
+    '<button type="button" class="btn"' + choiceAttributes(state, i) + '>' + label + '</button>').join('');
+  const actions = state.hand === 0 && hand.cards ? '' :
+    '<div class="handrow practice-cards" role="group" aria-labelledby="tactic-question">' + buttons + '</div>';
   let feedback = '';
   if (answered) {
     const correct = isCorrect(state, hand);
@@ -291,6 +325,5 @@ export function tacticsView(state: TacticsState): string {
       '</p><button class="btn primary" data-click="tactic-next">' + next + '</button></div>';
   }
   return title + progress + rule + '<p>' + hand.facts + '</p><h3 id="tactic-question">' + hand.question +
-    '</h3><div class="handrow practice-cards" role="group" aria-labelledby="tactic-question">' +
-    buttons + '</div>' + feedback + close;
+    '</h3>' + clueHandView(state, hand) + actions + feedback + close;
 }

@@ -216,3 +216,46 @@ footer a, .move-help a { display: inline-flex; align-items: center; min-height: 
   color: var(--text);
   font: inherit;
 }
+
+.tactic-hand {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: .3rem;
+  max-width: 28rem;
+  padding: 0;
+  margin: .75rem 0;
+  list-style: none;
+}
+.tactic-hand-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--chip);
+  color: var(--text);
+  text-align: center;
+  line-height: 1.3;
+}
+.tactic-hand-card[data-marked="true"] { border: 2px solid currentColor; }
+.tactic-hand-card[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; }
+.tactic-hand-card:focus-visible { outline: 3px dashed #145b99; outline-offset: 2px; }
+.tactic-slot { padding: .2rem .05rem; font-size: .8rem; }
+.tactic-face {
+  display: block;
+  padding: .45rem .1rem;
+  background: var(--fill);
+  color: var(--face);
+  font-weight: 650;
+}
+@media (forced-colors: active) {
+  .tactic-hand-card[data-marked="true"] { border-style: double; border-width: 3px; }
+  .tactic-hand-card:focus-visible, .tactic-hand-card[aria-pressed="true"] { outline-color: Highlight; }
+}
+
+.tactic-rank { display: block; font-size: 1.35rem; line-height: 1.2; }
+.tactic-mark { margin-block: .125rem; font-size: .8rem; font-weight: 600; }
