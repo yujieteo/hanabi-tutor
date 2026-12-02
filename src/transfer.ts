@@ -84,6 +84,7 @@ const practiceRounds = [practiceCases, matchedFiveCases] as const;
 type ReviewHand = PersonalPracticeCase & { reverseChoices: boolean; source: "game" | "alternative" | "sample" };
 export interface PracticeState {
   reviewHand?: ReviewHand;
+  riskExample?: 0 | 1;
   round: PracticeRound;
   index: 0 | 1;
   firstAnswer: { choice: Choice; reason: string } | null;
@@ -138,26 +139,49 @@ export function initialReviewPractice(
   };
 }
 
-// Public snapshot from seat 0 of two-player deal 2. The replay regression
-// reproduces the turn and checks the face weights and material losses.
-export function initialRiskExample(): PracticeState {
+// The replay tests reconstruct both snapshots from the original two-player deals.
+const riskExamples: readonly [PersonalPracticeCase, PersonalPracticeCase] = [
+  {
+    turn: 57, players: 2, clues: 3, safeSlot: null, preferredSlot: 1,
+    stacks: [3, 3, 2, 1, 2],
+    discards: discardCounts([[0, 1], [3, 2], [5, 1], [6, 1], [8, 2], [9, 1],
+      [11, 1], [12, 1], [13, 1], [16, 1], [17, 1], [18, 2], [19, 1],
+      [20, 1], [21, 1], [22, 2]]),
+    cards: [
+      { slot: 1, possibilities: [17], weights: [1], losses: [1], risk: 1, expectedLoss: 1,
+        explanation: "Blue 3 is the last reachable copy. Losing it costs 1 point." },
+      { slot: 2, possibilities: [2, 12], weights: [0.5, 0.5], losses: [0, 3], risk: 0.5, expectedLoss: 1.5,
+        explanation: "Red 3 is already on its stack. Green 3 is the last reachable copy. Losing it costs 3 points through Green 5." },
+    ],
+  },
+  {
+    turn: 43, players: 2, clues: 2, safeSlot: null, preferredSlot: 2,
+    stacks: [3, 5, 1, 1, 1],
+    discards: discardCounts([[1, 1], [2, 1], [3, 1], [6, 1], [12, 1], [13, 2],
+      [15, 1], [17, 1], [20, 2], [23, 1]]),
+    cards: [
+      { slot: 1, possibilities: [24], weights: [1], losses: [1], risk: 1, expectedLoss: 1,
+        explanation: "White 5 is the last reachable copy. Losing it costs 1 point." },
+      { slot: 2, possibilities: [18, 23], weights: [2 / 3, 1 / 3], losses: [0, 2],
+        risk: 1 / 3, expectedLoss: 2 / 3,
+        explanation: "Blue 4 has 2 copies left. White 4 is the last reachable copy. Losing it costs 2 points through White 5." },
+    ],
+  },
+];
+
+function riskExampleState(index: 0 | 1, correctCount: number): PracticeState {
   return {
-    ...initialPractice(),
-    reviewHand: {
-      source: "sample", reverseChoices: Math.random() < 0.5,
-      turn: 57, players: 2, clues: 3, safeSlot: null, preferredSlot: 1,
-      stacks: [3, 3, 2, 1, 2],
-      discards: discardCounts([[0, 1], [3, 2], [5, 1], [6, 1], [8, 2], [9, 1],
-        [11, 1], [12, 1], [13, 1], [16, 1], [17, 1], [18, 2], [19, 1],
-        [20, 1], [21, 1], [22, 2]]),
-      cards: [
-        { slot: 1, possibilities: [17], weights: [1], losses: [1], risk: 1, expectedLoss: 1,
-          explanation: "Blue 3 is the last reachable copy. Losing it costs 1 point." },
-        { slot: 2, possibilities: [2, 12], weights: [0.5, 0.5], losses: [0, 3], risk: 0.5, expectedLoss: 1.5,
-          explanation: "Red 3 is already on its stack. Green 3 is the last reachable copy. Losing it costs 3 points through Green 5." },
-      ],
-    },
+    ...initialPractice(), riskExample: index, correctCount,
+    reviewHand: { ...riskExamples[index], reverseChoices: Math.random() < 0.5, source: "sample" },
   };
+}
+
+export function initialRiskExample(): PracticeState {
+  return riskExampleState(0, 0);
+}
+
+export function nextRiskExample(state: PracticeState): PracticeState {
+  return state.riskExample === 0 && state.committed ? riskExampleState(1, state.correctCount) : state;
 }
 
 export function choosePracticeCard(
@@ -281,8 +305,11 @@ function reviewFeedback(state: PracticeState, hand: ReviewHand): string {
   const odds = hand.cards.map(card => {
     const consequence = card.slot === hand.safeSlot ? "" : "<p>" + card.explanation +
       " On average this discard costs " + meanLabel(card.expectedLoss) + ".</p>";
+    const calculation = comparingLoss && card.weights.length > 1
+      ? "<p>Chance × points lost<br>" + card.weights.map((weight, i) =>
+        percentLabel(weight) + " × " + card.losses[i]).join(" + ") + ".</p>" : "";
     return "<li>Slot " + card.slot + " · " + percentLabel(card.risk) +
-      " chance of losing a needed last copy." + consequence + "</li>";
+      " chance of losing a needed last copy." + consequence + calculation + "</li>";
   }).join("");
   return '<div class="practice-result"><h3 id="practice-feedback" tabindex="-1">' + heading +
     "</h3><p>" + reasoning + "</p>" + personalReason(state.reason) +
@@ -380,6 +407,7 @@ export function practiceView(state: PracticeState, backToTactics = false): strin
         '<button class="btn primary" data-click="practice-check">Check my choice</button>'
       : "") +
     result +
+    (state.committed && state.riskExample === 0 ? '<button class="btn primary" data-click="practice-risk-next">Try another deal</button>' : "") +
     '<button class="btn" data-click="practice-close">' +
     (backToTactics ? "Back to tactics" : review ? "Back to review" : "Back to table") + "</button>";
 }
