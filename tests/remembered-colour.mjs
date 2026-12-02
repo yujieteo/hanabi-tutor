@@ -268,3 +268,25 @@ test("both three-player lesson outcomes preserve the same rank promised on deal 
     assert.equal(game.s.f, beforeFuses);
   }
 });
+
+test("the final clue can give two different seats a play on the same deal", t => {
+  let seed;
+  t.mock.method(Math, "random", () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  for (const target of [2, 4]) {
+    seed = 3423024771;
+    game.players = 5;
+    game.strategyMode = "human";
+    game.rules = seatGuidelines(5, "human");
+    game.rules.rememberColour = true;
+    game.useSignal = true;
+    game.botLevel = "best";
+    start();
+    while (game.log.length < 51) act(chooseBot());
+    assert.equal(game.s.p, 1);
+    assert.equal(game.s.last, 4);
+    assert.deepEqual(chooseBot(), ["rank", 2, 2]);
+    act(["rank", 2, target]);
+    while (!over(game.s)) act(chooseBot());
+    assert.equal(score(game.s), target === 2 ? 19 : 18);
+  }
+});

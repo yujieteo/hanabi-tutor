@@ -129,9 +129,12 @@ function humanClue(w: Simulation, ready: number): HumanClue | null {
           w.h.some((cards, seat) => seat !== w.p && cards.includes(focus + 1));
         // Prefer a clue that frees multiple plays. A five at the discard slot
         // can take priority over one play. Break close choices by what follows.
+        // In the final round a seat can use only one of its scoring cards.
+        const extraPlay = n === 5 && remembersColour(game.rules, n) && w.last > 0 &&
+          alreadyReady !== 0 && newPlays > 0 && !save && !saveFive;
         const priority = 20 * newPlays + 15 * Number(save) + 12 * Number(saveFive) +
           3 * Number(follows) + 4 * Number(signal && rank(focus) === 5 && w.k < 8) +
-          Math.min(marks, 3) - offset / n;
+          Math.min(marks, 3) - offset / n - 10 * Number(extraPlay);
         if (best && priority <= best.value) continue;
         const reason = newPlays > 1 ? "One clue sets up more than one scoring card." :
           signal ? (type === "rank"
