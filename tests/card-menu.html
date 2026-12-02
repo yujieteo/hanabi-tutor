@@ -1,0 +1,75 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en"><meta charset="utf-8"><title>Mobile card menu regression</title>
+<h1>Mobile card menu regression</h1>
+<p>Serve the repository root after building the tutor, then open this page.</p>
+<output id="result">Running…</output>
+<iframe src="../dist/" title="Tutor under test"></iframe>
+<script type="module">
+const frame = document.querySelector("iframe");
+const result = document.querySelector("#result");
+const pause = () => new Promise(resolve => setTimeout(resolve, 32));
+function check(condition, message) {
+  if (!condition) throw Error(message);
+}
+async function run() {
+  const doc = frame.contentDocument;
+  const win = frame.contentWindow;
+  const find = selector => doc.querySelector(selector);
+  const action = name => find('[data-click="' + name + '"]');
+  const visible = element => {
+    const rect = element.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= win.innerHeight;
+  };
+  for (let i = 0; !find("#players") && i < 200; i++) await pause();
+  const playerCount = () => find("#players");
+  check(playerCount(), "Build dist and serve the repository root over HTTP.");
+  find("#hand-0-slot-0").click();
+  check(find("#card-actions-title").textContent === "Your slot 1", "Single-player menu label");
+  action("play-card").click();
+  check(find("#coaching-title").textContent === "Play #1", "Single-player preview label");
+  action("cancel-preview").click();
+  action("cancel-card").click();
+  let cases = 0;
+  for (const [width, height] of [[320, 568], [390, 844]]) {
+    frame.width = width;
+    frame.height = height;
+    for (const seats of [2, 3, 4, 5]) {
+      playerCount().value = String(seats);
+      playerCount().dispatchEvent(new win.Event("change", { bubbles: true }));
+      find("#humans").value = String(seats);
+      action("deal").click();
+      action("show-table").click();
+      for (const seat of [0, seats - 1]) {
+        const card = () => find("#hand-" + seat + "-slot-0");
+        win.scrollTo(0, 0);
+        if (seat) win.scrollBy(0, card().getBoundingClientRect().bottom - height + 55);
+        await pause();
+        check(visible(card()), "The test must start with a visible card.");
+        card().click();
+        await pause();
+        const context = width + "px, " + seats + " players, seat " + (seat + 1);
+        check(doc.activeElement === find("#card-actions-title"), "Menu focus: " + context);
+        check(visible(card()) && [...find(".card-actions").querySelectorAll("button")].every(visible),
+          "The hand and every card action should fit together: " + context);
+        check(doc.activeElement.textContent.startsWith("Player 1 · "), "Acting seat: " + context);
+        action(seat ? "choose-clue" : "play-card").click();
+        await pause();
+        check(find("#coaching-title").textContent.startsWith("Player 1 · "), "Preview actor: " + context);
+        check(visible(action("confirm-move")) && visible(action("cancel-preview")), "Preview controls: " + context);
+        action("cancel-preview").click();
+        check(doc.activeElement === card() && visible(card()), "Back to chosen card: " + context);
+        action("cancel-card").click();
+        check(doc.activeElement === card() && visible(card()), "Cancel to chosen card: " + context);
+        cases++;
+      }
+    }
+  }
+  return cases + " mobile card flows passed.";
+}
+if (frame.contentDocument?.URL === "about:blank" || frame.contentDocument.readyState === "loading") {
+  await new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+}
+try { result.textContent = await run(); result.dataset.status = "passed"; }
+catch (error) { result.textContent = error.message; result.dataset.status = "failed"; throw error; }
+</script></html>

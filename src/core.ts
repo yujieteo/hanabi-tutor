@@ -2,6 +2,9 @@
 import { copy, counts, material, name, rank, suit, suits } from "./cards.js";
 import {
   decodedEntry,
+  falseRememberedColour,
+  rememberedColour,
+  remembersColour,
   livePlan,
   matchesCode,
   sharedExplanation,
@@ -79,7 +82,8 @@ export function chooseBot() {
     (_, c) =>
       counts[rank(c)] - game.discards[c] - Number(rank(c) <= game.s.t[suit(c)]),
   );
-  const know = game.possible.map((hand) =>
+  const knowledge = !game.useSignal && remembersColour(game.rules, game.players) ? game.literalPossible : game.possible;
+  const know = knowledge.map((hand) =>
     hand.map((list) => list.reduce((mask, c) => mask | (1 << c), 0))
   );
   return continuation({
@@ -92,6 +96,10 @@ export function chooseBot() {
 }
 export function act(a: Move, advice: Advice | null = null) {
   const [t, x, p] = a;
+  const mark = game.useSignal ? rememberedColour(a, game.s) : null;
+  if (mark && falseRememberedColour(a, game.s)) {
+    throw Error("The newest touched card does not match the next rank of this colour.");
+  }
   const advanced = next(game.s, a);
   const plan = game.rules.coded && a.length === 3 ? livePlan() : null;
   if (plan && !matchesCode(a, plan)) {
@@ -147,6 +155,7 @@ export function act(a: Move, advice: Advice | null = null) {
       );
       if (property(c) === x) game.notes[p][i][t === "color" ? 0 : 1] = x;
     });
+    if (mark) game.possible[p][mark.slot] = [mark.card];
   } else {
     if (t === "discard" || !playable(game.s, game.s.h[game.s.p][x])) {
       game.discards[game.s.h[game.s.p][x]]++;
