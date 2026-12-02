@@ -142,24 +142,24 @@ const tactics: Tactic[] = [
         facts: "Blue and Green both need a 2.",
         cards: [["Blue", 2], ["Blue", 4], ["Green", 2], ["Yellow", 1]],
         question: "Which colour clue asks for a ready card?",
-        choices: ["Clue Green", "Clue Blue"], correct: 0,
-        hint: "Imagine the rightmost card each clue would mark.",
+        choices: ["Green", "Blue"], correct: 0,
+        hint: "Which of the clued cards would your teammate play?",
         reason: "Green points to the ready Green 2. Blue points to Blue 4.",
       },
       {
         facts: "Red needs a 3. White needs a 2.",
         cards: [["Red", 3], ["White", 4], ["Red", 5], ["White", 2]],
         question: "Which clue sets up a play?",
-        choices: ["Clue Red", "Clue White"], correct: 1,
-        hint: "A ready card on the left can share its colour with a later card.",
+        choices: ["Red", "White"], correct: 1,
+        hint: "Check the rank of the rightmost clued card.",
         reason: "White points to the ready 2. Red points to the 5.",
       },
       {
         facts: "Yellow needs a 3. Green needs a 2.",
         cards: [["Green", 2], ["Yellow", 5], ["Green", 4], ["Yellow", 3]],
         question: "Which colour clue sets up a play?",
-        choices: ["Clue Yellow", "Clue Green"], correct: 0,
-        hint: "Check the last card each colour clue marks.",
+        choices: ["Yellow", "Green"], correct: 0,
+        hint: "Does the rightmost clued card fit its stack?",
         reason: "Yellow points to its ready 3. Green points to its 4 while the stack needs a 2.",
       },
     ],
@@ -277,6 +277,8 @@ function choiceAttributes(state: TacticsState, index: number): string {
 
 function clueHandView(state: TacticsState, hand: Hand): string {
   if (!hand.cards) return "";
+  const colourChoice = state.hand > 0 && state.choice !== null
+    ? hand.choices[state.flipped ? 1 - state.choice : state.choice] : null;
   const row = hand.cards.map(([colour, value], index) => {
     const suit = suits.indexOf(colour), slot = "Slot " + (index + 1);
     const answer = state.hand === 0 ? hand.choices.indexOf(slot) : -1;
@@ -284,11 +286,14 @@ function clueHandView(state: TacticsState, hand: Hand): string {
     const face = '<span class="tactic-slot">' + slot + '</span><span class="tactic-face" data-tone="' +
       shade(suit, value) + '"><span class="tactic-colour">' + colour +
       '</span> <span class="tactic-rank">' + value + '</span></span>';
-    if (answer < 0) return '<li><span' + card + '>' + face + '</span></li>';
+    const marked = answer >= 0 || colour === colourChoice;
+    const mark = marked ? '<span class="tactic-mark">Clued</span>' : '';
+    const markAttr = marked ? ' data-marked="true"' : '';
+    if (answer < 0) return '<li><span' + card + markAttr + '>' + face + mark + '</span></li>';
     const buttonIndex = state.flipped ? 1 - answer : answer;
-    return '<li><button type="button"' + card + ' data-marked="true" aria-label="' + slot + ', ' +
+    return '<li><button type="button"' + card + markAttr + ' aria-label="' + slot + ', ' +
       colour + ' ' + value + ', clued"' + choiceAttributes(state, buttonIndex) + '>' + face +
-      '<span class="tactic-mark">Clued</span></button></li>';
+      mark + '</button></li>';
   }).join("");
   return '<p id="tactic-hand-label">Next player’s hand</p><ol class="tactic-hand" role="list" aria-labelledby="tactic-hand-label">' + row + '</ol>';
 }
@@ -311,7 +316,7 @@ export function tacticsView(state: TacticsState): string {
     ? '<details><summary>Table agreement</summary><p>' + skill.rule + '</p></details>' : '';
   const choices = state.flipped ? [...hand.choices].reverse() : hand.choices;
   const buttons = choices.map((label, i) =>
-    '<button type="button" class="btn"' + choiceAttributes(state, i) + '>' + label + '</button>').join('');
+    '<button type="button" class="btn"' + choiceAttributes(state, i) + '>' + (hand.cards && state.hand > 0 ? 'Clue ' : '') + label + '</button>').join('');
   const actions = state.hand === 0 && hand.cards ? '' :
     '<div class="handrow practice-cards" role="group" aria-labelledby="tactic-question">' + buttons + '</div>';
   let feedback = '';

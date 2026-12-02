@@ -201,3 +201,29 @@ test("all clue positions present the teammate's actual slots in physical order",
     }
   }
 });
+
+test("a colour clue marks exactly its matches after the choice and after resuming", () => {
+  const hands = [
+    [["Green", [3]], ["Blue", [1, 2]]],
+    [["Red", [1, 3]], ["White", [2, 4]]],
+    [["Yellow", [2, 4]], ["Green", [1, 3]]],
+  ];
+  for (const [i, candidates] of hands.entries()) {
+    const hand = i + 1, reviewing = hand === 3;
+    for (const flipped of [true, false]) {
+      const fresh = initialTactics(JSON.stringify({level: reviewing ? 5 : 3, hand, choice:null,
+        reviewing, missed:reviewing ? [3] : [], flipped}));
+      assert.ok(!tacticsView(fresh).includes('data-marked="true"'));
+      for (const [colour, slots] of candidates) {
+        const picked = chooseTactic(fresh, option(fresh, "Clue " + colour));
+        const html = tacticsView(initialTactics(JSON.stringify(picked)));
+        const marked = [...html.matchAll(/<li>(.*?)<\/li>/g)].flatMap(([card], n) => {
+          assert.equal(card.includes('>Clued<'), card.includes('data-marked="true"'));
+          return card.includes('>Clued<') ? [n + 1] : [];
+        });
+        assert.deepEqual(marked, slots);
+        assert.ok(!html.match(/<ol[^>]*>(.*?)<\/ol>/)[1].includes("<button"));
+      }
+    }
+  }
+});
