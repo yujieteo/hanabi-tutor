@@ -336,6 +336,9 @@ export function selectionHint(row: RatingRow, key: RatingKey, useHumanRule = tru
     const preferred = evaluate().rows.find(other => other.a.join() === humanMove?.join());
     if (preferred?.focusRated && !row.focusRestriction && row.focus >= preferred.focus) return "";
   }
+  if (finalPlan === "lastDraw" && (action === "play" || action === "discard")) {
+    return "One card is left to draw. Could you set up your partner and keep your own play for later?";
+  }
   if (action === "discard") {
     if (game.s.last === 1) {
       const play = finalScoringPlay(game.s, evaluate().rows, key);
