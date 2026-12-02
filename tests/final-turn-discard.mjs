@@ -9,7 +9,8 @@ import { selectionHint, whatToLearn } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
 
-function replayToFinal(seed, spendFuses = false) {
+function replayToFinal(dealSeed, spendFuses = false) {
+  let seed = dealSeed;
   game.players = 2;
   game.strategyMode = "human";
   game.rules = seatGuidelines(2, "human");
@@ -22,7 +23,9 @@ function replayToFinal(seed, spendFuses = false) {
   for (let turn = 0; turn < 100 && game.s.last !== 1; turn++) {
     const miss = spendFuses && game.s.f > 1 && game.s.last < 0
       ? evaluate().rows.find(r => r.a[0] === "play" && r.playOdds === 0) : null;
-    act(miss?.a ?? chooseBot());
+    // Reproduce the original final hand even after the bot learned to defer this draw.
+    const recorded = dealSeed === 42070029 && turn === 67 ? ["play", 0] : null;
+    act(recorded ?? miss?.a ?? chooseBot());
   }
   assert.equal(game.s.last, 1);
 }

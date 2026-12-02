@@ -219,10 +219,25 @@ function playThatSetsUpNext(w: Simulation, slots: number[], unseen: number, read
   return slots[0];
 }
 
+function clueBeforeLastDraw(w: Simulation, ownPlay: number, ready: number): Move | null {
+  if (w.h.length !== 2 || w.d.length !== 1 || w.k === 0) return null;
+  const partner = 1 - w.p;
+  const visible = liveMask(unseenCopies(w, partner));
+  if (w.know[partner].some(mask => (mask & visible) && !(mask & visible & ~ready))) return null;
+  for (const colour of new Set(w.h[partner].map(suit))) {
+    const clue: Move = ["color", colour, partner];
+    const slot = conventionSlot(clue, w);
+    if (slot < 0) continue;
+    const card = w.h[partner][slot];
+    if (playable(w, card) && !(ownPlay & (1 << card))) return clue;
+  }
+  return null;
+}
+
 interface HumanDecision {
   a: Move;
   reason: string;
-  finalPlan?: "shot" | "clue";
+  finalPlan?: "shot" | "clue" | "lastDraw";
 }
 export function memoryMove(
   w: Simulation,
@@ -252,6 +267,8 @@ export function memoryMove(
   if (sureSlots.length) {
     const first = sureSlots[0];
     const slot = sureSlots.length > 1 && w.last !== 1 ? playThatSetsUpNext(w, sureSlots, unseen, ready) : first;
+    const setup = clueBeforeLastDraw(w, own[slot] & unseen, ready);
+    if (setup) return result(setup, "Let your partner score and draw the last card. Your own scoring play will still be there.", "lastDraw");
     return result(["play", slot], slot === first
       ? "The clues and visible cards leave only scoring possibilities."
       : "Several cards can score. This one also gives the next player a certain play from their clues.");
