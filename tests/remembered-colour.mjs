@@ -290,3 +290,29 @@ test("the final clue can give two different seats a play on the same deal", t =>
     assert.equal(score(game.s), target === 2 ? 19 : 18);
   }
 });
+
+test("a teammate can deduce a ready Green 4 using only cards both seats can see", t => {
+  let seed = 1;
+  t.mock.method(Math, "random", () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  game.players = 3;
+  game.strategyMode = "human";
+  game.rules = seatGuidelines(3, "human");
+  game.useSignal = true;
+  game.botLevel = "best";
+  start();
+  while (game.log.length < 54) act(chooseBot());
+  const state = structuredClone(game.s), ctx = snapshot();
+  assert.equal(state.p, 0);
+  assert.deepEqual(ctx.possible[1][0], [3,13,18]);
+  const slot = () => cardRow(state,1,ctx,0,false).split('id="hand-1-slot-1"')[0];
+  assert.match(slot(), /Knows Green 4 · Ready/);
+  assert.match(slot(), /Clues and visible copies allow Green, rank 4/);
+  assert.doesNotMatch(slot(), /Rank from agreement/);
+  // Move the surviving Blue 4 from the third hand to the viewer's hidden hand.
+  [state.h[0][0],state.h[2][0]] = [state.h[2][0],state.h[0][0]];
+  const ambiguous = slot();
+  assert.doesNotMatch(ambiguous, /Knows Green 4|Knows it plays|Ready/);
+  // Moving that same face between the hidden hand and deck changes no shared evidence.
+  [state.h[0][0],state.d[0]] = [state.d[0],state.h[0][0]];
+  assert.equal(slot(), ambiguous);
+});
