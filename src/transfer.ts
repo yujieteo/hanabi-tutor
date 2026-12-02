@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { name } from "./cards.js";
+import { name, rank, suit, suits } from "./cards.js";
+import type { PersonalPracticeCase } from "./personal-practice.js";
 
 type Choice = number | "keep";
 interface PracticeCase {
@@ -80,7 +81,9 @@ export const matchedFiveCases: readonly PracticeCase[] = [
 export type PracticeRound = 0 | 1;
 const practiceRounds = [practiceCases, matchedFiveCases] as const;
 
+type ReviewHand = PersonalPracticeCase & { fromGame: boolean };
 export interface PracticeState {
+  reviewHand?: ReviewHand;
   round: PracticeRound;
   index: 0 | 1;
   firstAnswer: { choice: Choice; reason: string } | null;
@@ -100,16 +103,45 @@ export function initialPractice(round: PracticeRound = 0): PracticeState {
     correctCount: 0,
   };
 }
+export function initialReviewPractice(
+  personal: PersonalPracticeCase | null,
+): PracticeState {
+  if (personal) {
+    return {
+      ...initialPractice(),
+      reviewHand: { ...personal, fromGame: true },
+    };
+  }
+  const sample = practiceCases[1];
+  return {
+    ...initialPractice(),
+    reviewHand: {
+      ...sample,
+      fromGame: false,
+      players: 3,
+      clues: 0,
+      cards: sample.cards.map((card) => ({
+        ...card,
+        risk: card.slot === sample.safeSlot ? 0 : 0.5,
+        expectedLoss: card.slot === sample.safeSlot ? 0 : 1,
+        losses: card.slot === sample.safeSlot ? [0] : [2, 0],
+        explanation: card.slot === sample.safeSlot
+          ? "Green 1 is already on its stack. Discarding it keeps every reachable point."
+          : "Slot 1 could be the last Yellow 4. Losing it would also block Yellow 5, while the Green 1 in slot 3 is already built.",
+      })),
+    },
+  };
+}
+
 export function choosePracticeCard(
   state: PracticeState,
   slot: Choice,
 ): PracticeState {
   if (state.committed) return state;
+  const hand = state.reviewHand ?? practiceRounds[state.round][state.index];
   const valid = slot === "keep"
-    ? state.round === 0 && state.index === 0
-    : practiceRounds[state.round][state.index].cards.some((card) =>
-      card.slot === slot
-    );
+    ? !state.reviewHand && state.round === 0 && state.index === 0
+    : hand.cards.some((card) => card.slot === slot);
   return valid ? { ...state, choice: slot } : state;
 }
 export function commitPractice(state: PracticeState): PracticeState {
@@ -119,12 +151,14 @@ export function commitPractice(state: PracticeState): PracticeState {
     committed: true,
     correctCount: state.correctCount +
       Number(
-        state.choice === practiceRounds[state.round][state.index].safeSlot,
+        state.choice ===
+          (state.reviewHand ?? practiceRounds[state.round][state.index])
+            .safeSlot,
       ),
   };
 }
 export function nextPractice(state: PracticeState): PracticeState {
-  return state.index === 0 && state.committed
+  return !state.reviewHand && state.index === 0 && state.committed
     ? {
       ...initialPractice(state.round),
       index: 1,
@@ -175,12 +209,50 @@ function matchedFeedback(state: PracticeState): string {
     state.correctCount +
     " of 2 safe choices</h3>" + result + "</div>";
 }
+function reviewBoard(hand: ReviewHand): string {
+  const colours = new Set(
+    hand.cards.flatMap((card) => card.possibilities.map(suit)),
+  );
+  const rows = suits.flatMap((colour, i) => {
+    if (!colours.has(i)) return [];
+    const gone = hand.discards.flatMap((count, id) =>
+      count && suit(id) === i ? [rank(id) + " ×" + count] : []
+    );
+    return [
+      "<tr><th scope='row'>" + colour + "</th><td>" + hand.stacks[i] +
+      "</td><td>" + (gone.join(", ") || "None") + "</td></tr>",
+    ];
+  });
+  return "<table><caption>Public cards before the move</caption><thead><tr><th>Colour</th><th>Stack</th><th>Discarded (rank × copies)</th></tr></thead><tbody>" +
+    rows.join("") +
+    "</tbody></table><p>Each colour starts with three 1s, two each of 2–4, and one 5.</p>";
+}
+
+function reviewFeedback(state: PracticeState, hand: ReviewHand): string {
+  if (!state.committed) return "";
+  const chosen = hand.cards.find((card) => card.slot === state.choice);
+  if (!chosen) return "";
+  const odds = hand.cards.map(card => {
+    const percent = card.risk * 100;
+    const display = percent > 0 && percent < 0.01 ? "&lt;0.01%" :
+      percent < 100 && percent > 99.99 ? "&gt;99.99%" : Number(percent.toFixed(2)) + "%";
+    return "<li>Slot " + card.slot + " · " + display + " chance of losing a needed last copy.</li>";
+  }).join("");
+  return '<div class="practice-result"><h3 id="practice-feedback" tabindex="-1">' +
+    (chosen.slot === hand.safeSlot ? "Safe discard" : "Slot " + hand.safeSlot + " was safe to discard") +
+    "</h3><p>" + chosen.explanation + "</p>" + personalReason(state.reason) +
+    "<details><summary>Discard odds</summary><ul>" + odds + "</ul></details></div>";
+}
+
 export function practiceView(state: PracticeState): string {
-  const deal = practiceRounds[state.round][state.index],
+  const review = state.reviewHand;
+  const deal = review ?? practiceRounds[state.round][state.index],
     first = state.index === 0,
-    introductory = state.round === 0;
-  const facts = !introductory
-    ? matchedFacts(deal)
+    introductory = !review && state.round === 0;
+  const facts = review
+    ? reviewBoard(review)
+    : !introductory
+    ? matchedFacts(practiceRounds[state.round][state.index])
     : first
     ? "Red is built to " + deal.stacks[0] +
       ". From your clues and the visible cards, slot 1 can only be " +
@@ -188,7 +260,7 @@ export function practiceView(state: PracticeState): string {
     : "Yellow is built to " + deal.stacks[1] + ", Blue to " + deal.stacks[3] +
       " and Green to " + deal.stacks[2] +
       ". The discard pile includes one Yellow 4, both Blue 3s and one Blue 4.";
-  const question = introductory && first
+  const question = review ? "If you had to discard, which card could you give up without losing a reachable point?" : introductory && first
     ? "Could you discard slot 1 for a clue without losing a reachable point?"
     : "Which discard risks fewer reachable points?";
   const choices: Choice[] = introductory && first
@@ -200,7 +272,9 @@ export function practiceView(state: PracticeState): string {
     const faces = card ? card.possibilities.map(name).join(" or ") : "";
     const note = introductory && first
       ? ""
-      : (card && card.possibilities.length > 1 ? "Equally likely: " : "") +
+      : (card && card.possibilities.length > 1
+        ? (review ? "Could be " : "Equally likely: ")
+        : "") +
         faces;
     return '<button type="button" class="slot" data-click="practice-card" data-slot="' +
       slot +
@@ -209,7 +283,11 @@ export function practiceView(state: PracticeState): string {
       '><span class="face">' + title + "</span>" +
       (note ? '<span class="knowledge">' + note + "</span>" : "") + "</button>";
   }).join("");
-  let result = introductory ? "" : matchedFeedback(state);
+  let result = review
+    ? reviewFeedback(state, review)
+    : introductory
+    ? ""
+    : matchedFeedback(state);
   if (state.committed && introductory) {
     const correct = state.choice === deal.safeSlot;
     const conclusion = first
@@ -229,10 +307,17 @@ export function practiceView(state: PracticeState): string {
         : "<p>" + state.correctCount + " of 2 safe choices.</p>") +
       "</div>";
   }
-  return '<h2 id="practice-title" tabindex="-1">Try a discard · ' +
-    (state.index + 1) + " of 2</h2>" +
-    "<p>Three players · No clue tokens</p><p>" + facts +
-    '</p><h3 id="practice-question">' + question + "</h3>" +
+  const heading = review
+    ? (review.fromGame ? "Your game · Turn " + review.turn : "Sample hand")
+    : "Try a discard · " + (state.index + 1) + " of 2";
+  const subtitle = review
+    ? review.players + " players · " + review.clues +
+      (review.clues === 1 ? " clue token" : " clue tokens")
+    : "Three players · No clue tokens";
+  return '<h2 id="practice-title" tabindex="-1">' + heading + "</h2><p>" +
+    subtitle + "</p>" +
+    (review ? facts : "<p>" + facts + "</p>") + '<h3 id="practice-question">' +
+    question + "</h3>" +
     '<div class="handrow practice-cards" role="group" aria-labelledby="practice-question">' +
     cards + "</div>" +
     (!state.committed && state.choice !== null
@@ -240,5 +325,6 @@ export function practiceView(state: PracticeState): string {
         '<button class="btn primary" data-click="practice-check">Check my choice</button>'
       : "") +
     result +
-    '<button class="btn" data-click="practice-close">Back to table</button>';
+    '<button class="btn" data-click="practice-close">' +
+    (review ? "Back to review" : "Back to table") + "</button>";
 }

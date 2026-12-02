@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { act, chooseBot, game, initEngine, over, seatGuidelines, start } from "../dist/core.js";
+import { createPersonalPractice } from "../dist/personal-practice.js";
+
+await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
+
+const original = Math.random;
+let seed = 27963468;
+try {
+  Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  game.players = 2;
+  game.rules = seatGuidelines(2, "human");
+  start();
+} finally {
+  Math.random = original;
+}
+while (!over(game.s)) act(chooseBot());
+const log = game.log;
+const witness = log[28];
+
+test("public evidence gives the exact reachable-copy risk on a real turn", () => {
+  const deal = createPersonalPractice([witness], 0);
+  assert.equal(deal.safeSlot, 1);
+  assert.equal(deal.players, 2);
+  assert.equal(deal.clues, 2);
+  assert.deepEqual(deal.stacks, [2, 4, 1, 1, 0]);
+  assert.deepEqual(deal.discards, witness.context.discards);
+  const [white, yellow] = deal.cards;
+  assert.deepEqual(white.possibilities, [23]);
+  assert.equal(white.risk, 0);
+  assert.match(white.explanation, /White 4 has 2 copies/);
+  assert.deepEqual(yellow.possibilities, [5, 6, 9]);
+  assert.deepEqual(yellow.losses, [0, 0, 1]);
+  assert.equal(yellow.risk, .25);
+  assert.equal(yellow.expectedLoss, .25);
+});
+
+test("different legal hidden cards, draw order and later actions cannot reveal an answer", () => {
+  const expected = createPersonalPractice(log, 0);
+  assert.ok(expected);
+  assert.equal(log[expected.turn - 1].context.s.p, 0);
+  const alternative = structuredClone(log);
+  for (const row of alternative) {
+    row.a = ["play", 0];
+    row.advice = null;
+    row.rows = [];
+    row.s = null;
+  }
+  const ctx = alternative[28].context;
+  const hidden = ctx.s.h[0][1];
+  const index = ctx.s.d.findIndex((id) => id !== hidden && ctx.literalPossible[0][1].includes(id));
+  assert.ok(index >= 0);
+  [ctx.s.d[index], ctx.s.h[0][1]] = [hidden, ctx.s.d[index]];
+  ctx.s.d.reverse();
+  assert.deepEqual(createPersonalPractice([alternative[28]], 0), createPersonalPractice([witness], 0));
+  assert.deepEqual(createPersonalPractice(alternative, 0), expected);
+});
+
+test("turns without a legal two-card comparison leave the prepared exercise available", () => {
+  assert.equal(createPersonalPractice([], 0), null);
+  assert.equal(createPersonalPractice([witness], 1), null);
+  for (const change of [
+    (ctx) => { ctx.s.k = 8; },
+    (ctx) => { ctx.lastSignal = 0; },
+    (ctx) => { ctx.relayTail = 0; },
+    (ctx) => { ctx.rules.coded = true; },
+    (ctx) => { ctx.literalPossible[0] = ctx.literalPossible[0].map(() =>
+      Array.from({ length: 25 }, (_, i) => i)); },
+  ]) {
+    const row = structuredClone(witness);
+    change(row.context);
+    assert.equal(createPersonalPractice([row], 0), null);
+  }
+});
