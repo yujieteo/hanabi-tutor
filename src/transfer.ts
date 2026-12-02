@@ -121,17 +121,41 @@ export function initialReviewPractice(
       ...sample,
       reverseChoices,
       source: "sample",
+      preferredSlot: sample.safeSlot,
       players: 3,
       clues: 0,
       cards: sample.cards.map((card) => ({
         ...card,
         risk: card.slot === sample.safeSlot ? 0 : 0.5,
+        weights: card.slot === sample.safeSlot ? [1] : [0.5, 0.5],
         expectedLoss: card.slot === sample.safeSlot ? 0 : 1,
         losses: card.slot === sample.safeSlot ? [0] : [2, 0],
         explanation: card.slot === sample.safeSlot
           ? "Green 1 is already on its stack. Discarding it keeps every reachable point."
           : "Slot 1 could be the last Yellow 4. Losing it would also block Yellow 5.",
       })),
+    },
+  };
+}
+
+// Public snapshot from seat 0 of two-player deal 2. The replay regression
+// reproduces the turn and checks the face weights and material losses.
+export function initialRiskExample(): PracticeState {
+  return {
+    ...initialPractice(),
+    reviewHand: {
+      source: "sample", reverseChoices: Math.random() < 0.5,
+      turn: 57, players: 2, clues: 3, safeSlot: null, preferredSlot: 1,
+      stacks: [3, 3, 2, 1, 2],
+      discards: discardCounts([[0, 1], [3, 2], [5, 1], [6, 1], [8, 2], [9, 1],
+        [11, 1], [12, 1], [13, 1], [16, 1], [17, 1], [18, 2], [19, 1],
+        [20, 1], [21, 1], [22, 2]]),
+      cards: [
+        { slot: 1, possibilities: [17], weights: [1], losses: [1], risk: 1, expectedLoss: 1,
+          explanation: "Blue 3 is the last reachable copy. Losing it costs 1 point." },
+        { slot: 2, possibilities: [2, 12], weights: [0.5, 0.5], losses: [0, 3], risk: 0.5, expectedLoss: 1.5,
+          explanation: "Red 3 is already on its stack. Green 3 is the last reachable copy. Losing it costs 3 points through Green 5." },
+      ],
     },
   };
 }
@@ -153,11 +177,7 @@ export function commitPractice(state: PracticeState): PracticeState {
     ...state,
     committed: true,
     correctCount: state.correctCount +
-      Number(
-        state.choice ===
-          (state.reviewHand ?? practiceRounds[state.round][state.index])
-            .safeSlot,
-      ),
+      Number(state.choice === (state.reviewHand?.preferredSlot ?? practiceRounds[state.round][state.index].safeSlot)),
   };
 }
 export function nextPractice(state: PracticeState): PracticeState {
@@ -233,25 +253,39 @@ function reviewBoard(hand: ReviewHand): string {
     "</tbody></table><p>Each colour starts with three 1s, two each of 2–4, and one 5.</p>";
 }
 
+function percentLabel(probability: number): string {
+  const percent = probability * 100;
+  if (percent > 0 && percent < 0.01) return "&lt;0.01%";
+  if (percent < 100 && percent > 99.99) return "&gt;99.99%";
+  return Number(percent.toFixed(2)) + "%";
+}
+
+function meanLabel(loss: number): string {
+  const amount = loss > 0 && loss < 0.01 ? "&lt;0.01" : Number(loss.toFixed(2)).toString();
+  return amount + (amount === "1" ? " reachable point" : " reachable points");
+}
+
 function reviewFeedback(state: PracticeState, hand: ReviewHand): string {
   if (!state.committed) return "";
-  const chosen = hand.cards.find((card) => card.slot === state.choice);
-  const safe = hand.cards.find((card) => card.slot === hand.safeSlot);
-  if (!chosen || !safe) return "";
+  const best = hand.cards.find(card => card.slot === hand.preferredSlot);
+  const other = hand.cards.find(card => card.slot !== hand.preferredSlot);
+  if (!best || !other) return "";
+  const comparingLoss = hand.safeSlot === null;
+  const heading = comparingLoss ? "Slot " + best.slot + " costs fewer points on average" :
+    state.choice === best.slot ? "Safe discard" : "Slot " + best.slot + " was safe to discard";
+  const tradeoff = comparingLoss && state.choice === other.slot && other.risk < best.risk
+    ? " Your choice loses points less often, but it can block more ranks." : "";
+  const reasoning = comparingLoss ? "A discard from slot " + best.slot + " costs " +
+    meanLabel(best.expectedLoss) + " on average, compared with " + meanLabel(other.expectedLoss) +
+    " from slot " + other.slot + "." + tradeoff : best.explanation;
   const odds = hand.cards.map(card => {
-    const percent = card.risk * 100;
-    const display = percent > 0 && percent < 0.01 ? "&lt;0.01%" :
-      percent < 100 && percent > 99.99 ? "&gt;99.99%" : Number(percent.toFixed(2)) + "%";
-    const mean = card.expectedLoss > 0 && card.expectedLoss < 0.01
-      ? "&lt;0.01" : Number(card.expectedLoss.toFixed(2)).toString();
     const consequence = card.slot === hand.safeSlot ? "" : "<p>" + card.explanation +
-      " On average this discard costs " + mean + (mean === "1" ? " reachable point." : " reachable points.") + "</p>";
-    return "<li>Slot " + card.slot + " · " + display +
+      " On average this discard costs " + meanLabel(card.expectedLoss) + ".</p>";
+    return "<li>Slot " + card.slot + " · " + percentLabel(card.risk) +
       " chance of losing a needed last copy." + consequence + "</li>";
   }).join("");
-  return '<div class="practice-result"><h3 id="practice-feedback" tabindex="-1">' +
-    (chosen.slot === hand.safeSlot ? "Safe discard" : "Slot " + hand.safeSlot + " was safe to discard") +
-    "</h3><p>" + safe.explanation + "</p>" + personalReason(state.reason) +
+  return '<div class="practice-result"><h3 id="practice-feedback" tabindex="-1">' + heading +
+    "</h3><p>" + reasoning + "</p>" + personalReason(state.reason) +
     "<details><summary>Discard odds</summary><ul>" + odds + "</ul></details></div>";
 }
 
@@ -271,7 +305,7 @@ export function practiceView(state: PracticeState, backToTactics = false): strin
     : "Yellow is built to " + deal.stacks[1] + ", Blue to " + deal.stacks[3] +
       " and Green to " + deal.stacks[2] +
       ". The discard pile includes one Yellow 4, both Blue 3s and one Blue 4.";
-  const question = review ? "If you had to discard, which card could you give up without losing a reachable point?" : introductory && first
+  const question = review?.safeSlot === null ? "Which of these two discards costs fewer reachable points on average?" : review ? "If you had to discard, which card could you give up without losing a reachable point?" : introductory && first
     ? "Could you discard slot 1 for a clue without losing a reachable point?"
     : "Which discard risks fewer reachable points?";
   const choices: Choice[] = introductory && first
@@ -287,7 +321,8 @@ export function practiceView(state: PracticeState, backToTactics = false): strin
       ? "On turn " + clue.turn + ", this was the rightmost " + suits[clue.colour] +
         " match. The stack " + (clue.height ? "was at " + clue.height : "was empty") + "."
       : group ?? (card ? card.possibilities.map(name).join(" or ") : "");
-    const note = introductory && first
+    const weighted = review?.safeSlot === null && review.cards.find(v => v.slot === slot);
+    const note = weighted ? weighted.possibilities.map((id, i) => name(id) + " " + percentLabel(weighted.weights[i])).join(" · ") : introductory && first
       ? ""
       : (card && !group && card.possibilities.length > 1
         ? (review ? "Could be " : "Equally likely: ")
@@ -326,7 +361,7 @@ export function practiceView(state: PracticeState, backToTactics = false): strin
   }
   let heading = "Try a discard · " + (state.index + 1) + " of 2";
   if (review) {
-    heading = review.source === "sample" ? "Sample hand" :
+    heading = review.source === "sample" ? (review.safeSlot === null ? "Sample game · Turn " + review.turn : "Sample hand") :
       (review.source === "alternative" ? "Another turn from your game" : "Your game") + " · Turn " + review.turn;
   }
   const subtitle = review
@@ -337,6 +372,7 @@ export function practiceView(state: PracticeState, backToTactics = false): strin
     subtitle + "</p>" +
     (review ? facts : "<p>" + facts + "</p>") + '<h3 id="practice-question">' +
     question + "</h3>" +
+    (review?.safeSlot === null ? "<details><summary>How to compare</summary><p>For each possible card, count the points its loss would block. Multiply by its chance and add the results for that slot.</p></details>" : "") +
     '<div class="handrow practice-cards" role="group" aria-labelledby="practice-question">' +
     cards + "</div>" +
     (!state.committed && state.choice !== null
