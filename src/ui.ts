@@ -802,7 +802,7 @@ function render() {
       ">Agreed guidelines</option></select></label>" + (row[`${key}Rated`]
         ? reviewLessons(e, row, key)
         : rankPair(row, e.rows, true, key, e.context.rules.human)) +
-      "<p>" + (row.a[0] === "discard" || (row.a[0] === "play" && e.s.f === 1) ? oddsText(row, key, e.context.rules, e.rows, e.s) :
+      "<p>" + (row.a[0] === "discard" || (row.a[0] === "play" && e.s.f === 1) || (row.a[0] === "rank" && row.a[1] === 5) ? oddsText(row, key, e.context.rules, e.rows, e.s) :
         key === "literal" && row.literalDetail ? row.literalDetail : row.detail) +
       "</p>" + clueKnowledgePreview(e.s, e.a, e.context.literalPossible) + compareMoves(e, key) + "</section>";
     if (b.d.length <= 3) {

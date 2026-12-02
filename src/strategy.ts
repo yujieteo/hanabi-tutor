@@ -246,10 +246,25 @@ function clueBeforeLastDraw(w: Simulation, ownPlay: number, ready: number): Move
   return null;
 }
 
+// With just two fives to build, a rank clue can set up the whole finish.
+function finishingFiveClue(w: Simulation, sureSlots: number[], ready: number): Move | null {
+  if (!w.k || !w.d.length || !w.t.every(top => top >= 4) ||
+      w.t.filter(top => top === 4).length !== 2) return null;
+  const live = liveMask(w.remaining);
+  // Even our teammate can see from the clue marks that our five is ready.
+  // They need not spend their own turn cluing it back to us.
+  if (!sureSlots.some(slot => !(w.know[w.p][slot] & live & ~ready))) return null;
+  const next = (w.p + 1) % w.h.length;
+  const slot = w.h[next].findIndex(card => rank(card) === 5);
+  if (slot < 0) return null;
+  const before = w.know[next][slot] & liveMask(unseenCopies(w, next));
+  return before & ~ready ? ["rank", 5, next] : null;
+}
+
 interface HumanDecision {
   a: Move;
   reason: string;
-  finalPlan?: "shot" | "clue" | "lastDraw";
+  finalPlan?: "shot" | "clue" | "lastDraw" | "finishFives";
 }
 export function memoryMove(
   w: Simulation,
@@ -277,6 +292,8 @@ export function memoryMove(
     return certain ? [i] : [];
   });
   if (sureSlots.length) {
+    const finish = finishingFiveClue(w, sureSlots, ready);
+    if (finish) return result(finish, "Clue the other five first. Your teammate can score it, and your five stays ready for your next turn.", "finishFives");
     const first = sureSlots[0];
     const slot = sureSlots.length > 1 && w.last !== 1 ? playThatSetsUpNext(w, sureSlots, unseen, ready) : first;
     const setup = clueBeforeLastDraw(w, own[slot] & unseen, ready);

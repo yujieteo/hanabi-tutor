@@ -681,7 +681,8 @@ export function tacticsView(state: TacticsState, personalTurn?: number, exhauste
   let feedback = '';
   if (answered) {
     const correct = isCorrect(state, hand);
-    const playedExample = canTrySetup(state)
+    const playedExample = correct && state.endgameActive && state.hand === 0
+      ? '<details><summary>See a played example</summary><p>With 23 points, one player knew their Red 5 and could see their partner’s Yellow 5. Cluing 5 let the partner score first, then Red 5 finished the game. Playing Red 5 first left the partner guessing. On this deal they discarded Yellow 5 and finished at 24.</p></details>' : canTrySetup(state)
       ? '<details><summary>See a played example</summary><p>At 22 points, a Blue clue let the partner play Blue 4 and draw the last card. Red 5 and Blue 5 finished the game at 25. On the same deal, playing Red 5 first left the same bots at 24.</p></details>' : '';
     const next = counting ? (!correct ? 'Try again' : state.hand === firstTurnCountHand ? 'Try a new hand' : 'Continue endgame check') : remembering ? (!correct ? 'Try again' : state.hand === firstRememberedHand ? 'Try a new hand' : 'Continue clue practice') : correct && state.reviewing ? 'Finish review' : correct ? (state.hand === 0 || (state.fuseActive && state.hand === 2) ? 'Try a new hand' :
       state.fuseActive ? 'Finish last fuse' : state.endgameActive ? 'Finish endgame' : state.level === tactics.length - 1 ? 'Finish tactics' : 'Next tactic') :

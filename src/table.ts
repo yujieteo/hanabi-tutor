@@ -186,12 +186,13 @@ export function cardRow(
         ? own.own[i].every((weight, card) => weight === 0 || playable(b, card))
         : allowed.every((id) => playable(b, id));
       const spent = allowed.every((id) => rank(id) <= b.t[suit(id)]);
+      const unusable = allowed.every(id => rank(id) <= b.t[suit(id)] || rank(id) > stock.tops[suit(id)]);
       const playSecond = game.useSignal && ctx.relayTail === i &&
         p === (b.p + 1) % game.players;
       const keep = b.last !== 1 && game.useSignal && game.rules.fives && nums.length === 1 && nums[0] === 5;
       const status = [
         signalled ? "Play now" : playSecond ? "Play second" : "",
-        !signalled && !playSecond && ready ? "Ready" : spent ? "Already built" : keep ? "Keep" : "",
+        !signalled && !playSecond && ready ? "Ready" : spent ? "Already built" : unusable ? "Blocked" : keep ? "Keep" : "",
       ].filter(Boolean);
       // A face describes the actual card; the strip describes its holder's clues.
       // On one's own cards, the face already shows every fully known attribute.
