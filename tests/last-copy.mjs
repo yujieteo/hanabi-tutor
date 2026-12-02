@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { evaluate, game, initEngine, recommendedRow, seatGuidelines, start } from "../dist/core.js";
-import { pileView, selectionHint } from "../dist/review.js";
+import { act, chooseBot, evaluate, game, initEngine, recommendedRow, seatGuidelines, start } from "../dist/core.js";
+import { eventMarker, pileView, selectionHint } from "../dist/review.js";
 
 await initEngine(await readFile(new URL("../dist/engine.wasm", import.meta.url)));
 
@@ -23,6 +23,29 @@ test("the live pile shows discarded counts against the starting copies for each 
     ["Yellow 4", "2 of 2", "Blocked"],
     ["Blue 5", "1 of 1", "Blocked"],
   ]);
+});
+
+test("discarding a blocked five explains the missing rank without adding a second loss", t => {
+  let seed = 1;
+  t.mock.method(Math, "random", () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  game.players = 2;
+  game.strategyMode = "human";
+  game.rules = seatGuidelines(2, "human");
+  game.useSignal = true;
+  start();
+  while (game.log.length < 49) act(chooseBot());
+  const before = pileView(game.s, game, 49);
+  const summary = html => html.match(/<summary>(.*?)<\/summary>/)[1].split(" · ").at(-1);
+  assert.match(before, /<th>Green 4<\/th><td>2 of 2<\/td><td>Last copy lost · −2 possible points/);
+  act(chooseBot());
+  const entry = game.log.at(-1);
+  assert.equal(entry.a[0], "discard");
+  assert.equal(entry.s.h[entry.s.p][entry.a[1]], 14);
+  const after = pileView(game.s, game, 50);
+  assert.match(eventMarker(entry), /Last copy · blocked by missing Green 4/);
+  assert.match(after, /<th>Green 5<\/th><td>1 of 1<\/td><td>Last copy · blocked by missing Green 4/);
+  assert.equal(summary(before), summary(after));
+  assert.match(summary(after), /possible points lost/);
 });
 
 // Four complete stacks and the red four give 24. The only scoring card is R5.

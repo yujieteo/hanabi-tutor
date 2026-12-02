@@ -766,25 +766,21 @@ export function copyEvent(v: LogEntry) {
     last: remaining[c] === 1,
     reachable: rank(c) <= stock.tops[suit(c)],
     loss: stock.loss[c],
+    ...(rank(c) > stock.tops[suit(c)] ? { blockedBy: suit(c) * 5 + stock.tops[suit(c)] } : {}),
   };
+}
+function copyStatus(v: LogEntry, e: NonNullable<ReturnType<typeof copyEvent>>) {
+  if (e.last && v.s.last === 1 && v.a[0] === "discard") return "Last copy discarded · score unchanged";
+  if (e.blockedBy !== undefined) return (e.last ? "Last copy" : "One copy left") + " · blocked by missing " + name(e.blockedBy);
+  if (!e.last) return "One copy left";
+  return "Last copy lost · −" + e.loss + " possible point" + (e.loss === 1 ? "" : "s");
 }
 export function eventMarker(v: LogEntry) {
   const e = copyEvent(v);
   if (!e) {
     return "";
   }
-  if (e.last && v.s.last === 1 && v.a[0] === "discard") {
-    return ' <strong class="copyflag">Last copy discarded · score unchanged</strong>';
-  }
-  const text = e.last
-    ? "Last copy lost · " +
-      (e.loss
-        ? "−" + e.loss + " possible point" + (e.loss === 1 ? "" : "s")
-        : "already blocked")
-    : e.reachable
-    ? "One copy left"
-    : "One copy left · already blocked";
-  return ' <strong class="copyflag">' + text + "</strong>";
+  return ' <strong class="copyflag">' + copyStatus(v, e) + "</strong>";
 }
 export function pileView(
   b: GameState,
@@ -795,21 +791,21 @@ export function pileView(
       counts[rank(c)] - n - Number(rank(c) <= b.t[suit(c)])
     ),
     stock = material(b.t, rem);
-  const losses = new Map<number, string>();
+  const lastCopies = new Map<number, string>();
+  let pointsLost = 0;
   for (const entry of game.log.slice(0, upto)) {
     const e = copyEvent(entry);
     if (e?.last) {
-      losses.set(e.c, entry.s.last === 1 && entry.a[0] === "discard"
-        ? "Last copy discarded · score unchanged"
-        : "Last copy lost · −" + e.loss + " pts");
+      lastCopies.set(e.c, copyStatus(entry, e));
+      if (entry.s.last !== 1 || entry.a[0] !== "discard") pointsLost += e.loss;
     }
   }
   const lines = ctx.discards.flatMap((n, c) => {
     if (!n) {
       return [];
     }
-    const status = losses.has(c)
-      ? losses.get(c)
+    const status = lastCopies.has(c)
+      ? lastCopies.get(c)
       : stock.loss[c]
       ? "! One copy left"
       : rank(c) <= b.t[suit(c)]
@@ -825,7 +821,7 @@ export function pileView(
   const critical = rem.flatMap((_, c) => stock.loss[c] ? [name(c)] : []);
   return '<details class="pileguide"><summary>Discard pile · ' +
     ctx.discards.reduce((a, n) => a + n, 0) + " cards" +
-    (losses.size ? " · " + losses.size + " last copies lost" : "") + "</summary><small>Last copies still in play: " +
+    (pointsLost ? " · " + pointsLost + " possible point" + (pointsLost === 1 ? "" : "s") + " lost" : "") + "</summary><small>Last copies still in play: " +
     (critical.join(", ") || "none") + "</small>" +
     (lines.length
       ? "<table><tr><th>Card</th><th>Discarded</th><th>Status</th></tr>" +
