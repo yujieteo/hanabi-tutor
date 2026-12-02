@@ -482,14 +482,14 @@ function cardActions(b: GameState, card: SelectedCard): string {
 }
 function awaitingDiscardComparison(row: RatingRow): boolean {
   const key = game.useSignal ? "focus" : "literal";
-  return row.a[0] === "discard" && !row[`${key}Rated`] && !row.error &&
+  return game.s.last !== 1 && row.a[0] === "discard" && !row[`${key}Rated`] && !row.error &&
     (row[`${key}CopyRisk`] > 0 || row[`${key}CheckTempo`] === true);
 }
 function previewRatings(pending: NonNullable<typeof game.pending>) {
   const row = pending.row, key = game.useSignal ? "focus" : "literal";
   const checking = awaitingDiscardComparison(row);
   const hint = checking ? (row[`${key}CopyRisk`] > 0 ? "Checking safer moves…" : "Comparing moves…") :
-    row.error && row.a[0] === "discard" ? "Move comparison unavailable. You can still confirm." :
+    game.s.last !== 1 && row.error && row.a[0] === "discard" ? "Move comparison unavailable. You can still confirm." :
     selectionHint(row, key, pending.advice?.[0] !== "Computer suggestion");
   const legal = evaluate().rows;
   const reason = pending.advice ? "<p><b>Why this move</b> · " + pending.advice[1] + "</p>" : "";
