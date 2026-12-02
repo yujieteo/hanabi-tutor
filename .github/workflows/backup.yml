@@ -1,0 +1,47 @@
+name: Publish backup game
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: backup-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build portable game from the release
+        run: |
+          docker build --build-arg HANABI_ENGINE_MODE=portable --tag hanabi-backup .
+          container=$(docker create hanabi-backup)
+          mkdir public-site
+          for file in index.html start.js game.js moves.js tutor.css LICENSE.txt; do
+            docker cp "$container:/srv/hanabi/$file" public-site/
+          done
+          docker rm "$container"
+      - name: Verify a playable opening hand
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory public-site > /tmp/hanabi-http.log 2>&1 &
+          curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8080/ > /dev/null
+          google-chrome --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --virtual-time-budget=10000 --dump-dom http://127.0.0.1:8080/ > /tmp/hanabi-opening.html
+          grep -q 'id="hand-0-slot-0"' /tmp/hanabi-opening.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public-site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4

@@ -1,6 +1,6 @@
 # Hanabi Tutor
 
-[Play](https://teoyujie.org/hanabi/) · [Learn the table rule](https://teoyujie.org/essays/hanabi-tutor/)
+[Play](https://teoyujie.org/hanabi/) · [Play on GitHub Pages](https://yujieteo.github.io/hanabi-tutor/) · [Learn the table rule](https://teoyujie.org/essays/hanabi-tutor/)
 
 Practise five-colour Hanabi with two to five players. Preview a move, play it, then review what you knew at the time. Bots run in your browser. Friends can share one device.
 
