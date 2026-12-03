@@ -92,6 +92,7 @@ export function chooseBot() {
     know,
     ...material(game.s.t, remaining),
     signal: game.lastSignal ?? -1,
+    tail: game.useSignal ? game.relayTail : -1,
   }, game.useSignal);
 }
 export function act(a: Move, advice: Advice | null = null) {
