@@ -377,9 +377,22 @@ function loadHistoryOdds(entry: LogEntry): void {
     entry.rows[0].focusRated || entry.rows[0].error || historyEntry === entry
   ) return;
   stopHistoryRatings();
-  const current = new Worker(new URL("./worker.js", import.meta.url), {
-    type: "module",
-  });
+  const fail = () => {
+    entry.rows.forEach((row) => {
+      row.error = true;
+    });
+    stopHistoryRatings();
+    if (!game.pending) render();
+  };
+  let current: Worker;
+  try {
+    current = new Worker(new URL("./worker.js", import.meta.url), {
+      type: "module",
+    });
+  } catch {
+    fail();
+    return;
+  }
   historyEntry = entry;
   historyWorker = current;
   current.onmessage = ({ data }: MessageEvent<RatingRow[]>) => {
@@ -390,11 +403,7 @@ function loadHistoryOdds(entry: LogEntry): void {
   };
   current.onerror = () => {
     if (historyWorker !== current) return;
-    entry.rows.forEach((row) => {
-      row.error = true;
-    });
-    stopHistoryRatings();
-    if (!game.pending) render();
+    fail();
   };
   current.postMessage(entry.context);
 }

@@ -52,8 +52,13 @@ export function policyReason(
   if (signal && falseRememberedColour(a, game.s)) {
     return "The newest touched card does not match the rank this colour clue promises.";
   }
+  const tailCard = game.relayTail >= 0
+    ? game.s.h[(game.s.p + 1) % game.players][game.relayTail]
+    : null;
+  const signalFits = (c: number) =>
+    tailCard === null ? playable(game.s, c) : completesRelay(game.s, c, tailCard);
   const requested = signal && game.lastSignal !== null &&
-    chance(own[game.lastSignal], (c) => playable(game.s, c)) > 0;
+    chance(own[game.lastSignal], signalFits) > 0;
   if (requested) {
     return t === "play" && i === game.lastSignal
       ? ""

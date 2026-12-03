@@ -11,6 +11,7 @@ import {
 } from "./cards.js";
 import {
   clueMasks,
+  completesRelay,
   conventionSlot,
   remembersColour,
   findRelay,
@@ -67,6 +68,47 @@ function unseenCopies(w: Simulation, holder: number): number[] {
 
 function liveMask(copies: number[]): number {
   return copies.reduce((mask, count, card) => count > 0 ? mask | (1 << card) : mask, 0);
+}
+
+function signalMask(w: Simulation, ready: number): number {
+  const tail = w.tail ?? -1;
+  if (tail < 0) return ready;
+  const nextHand = w.h[(w.p + 1) % w.h.length];
+  if (tail >= nextHand.length) return ready;
+  const second = nextHand[tail];
+  let mask = 0;
+  for (let c = 0; c < 25; c++) {
+    if (completesRelay(w, c, second)) mask |= 1 << c;
+  }
+  return mask;
+}
+
+// Hall's marriage condition on <= 5 hand slots: exact joint feasibility
+// of assigning physical cards from `copies` to `own` with `slot` restricted to `target`.
+function canMatchSlot(
+  copies: number[],
+  own: number[],
+  slot: number,
+  target: number,
+): boolean {
+  const restricted = own[slot] & target;
+  if (!restricted) return false;
+  const n = own.length;
+  const union = new Int32Array(1 << n);
+  for (let subset = 1; subset < (1 << n); subset++) {
+    const low = subset & -subset;
+    const i = 31 - Math.clz32(low);
+    const mask = union[subset ^ low] | (i === slot ? restricted : own[i]);
+    union[subset] = mask;
+    let need = 0;
+    for (let s = subset; s; s &= s - 1) need++;
+    let cap = 0;
+    for (let bits = mask; bits && cap < need; bits &= bits - 1) {
+      cap += copies[31 - Math.clz32(bits & -bits)];
+    }
+    if (cap < need) return false;
+  }
+  return true;
 }
 
 interface HumanClue {
@@ -281,10 +323,16 @@ export function memoryMove(
     if (playable(w, c)) ready |= 1 << c;
     if (rank(c) <= w.t[suit(c)] || rank(c) > w.tops[suit(c)]) spent |= 1 << c;
   }
-  if (w.signal >= 0 && (own[w.signal] & unseen & ready)) {
+  const end = w.last >= 1 ? endPlayOdds(copies, own, ready) : null;
+  const target = signalMask(w, ready);
+  if (
+    w.signal >= 0 &&
+    (end && target === ready
+      ? end[w.signal] > 0
+      : canMatchSlot(copies, own, w.signal, target))
+  ) {
     return result(["play", w.signal], "The last clue asked you to play this card.");
   }
-  const end = w.last >= 1 ? endPlayOdds(copies, own, ready) : null;
   const sureSlots = own.flatMap((mask, i) => {
     const certain = end ? end[i] >= 1 - 1e-10 : Boolean(mask & unseen) && !(mask & unseen & ~ready);
     return certain ? [i] : [];
@@ -364,6 +412,7 @@ export function memoryAdvice(): HumanDecision {
     know: clueMasks(game.possible),
     ...material(game.s.t, remaining),
     signal: game.lastSignal ?? -1,
+    tail: game.relayTail,
   }, true);
 }
 
@@ -383,9 +432,12 @@ export function continuation(w: Simulation, signal: boolean): Move {
     if (rank(c) <= w.t[suit(c)] || rank(c) > w.tops[suit(c)]) spent |= 1 << c;
   }
   const endOdds = w.last >= 1 ? endPlayOdds(available, know, ready) : null;
+  const target = signalMask(w, ready);
   if (
     signal && w.signal >= 0 &&
-    (endOdds ? endOdds[w.signal] > 0 : know[w.signal] & unseen & ready)
+    (endOdds && target === ready
+      ? endOdds[w.signal] > 0
+      : canMatchSlot(available, know, w.signal, target))
   ) return ["play", w.signal];
   if (signal && !game.rules.coded && game.rules.relay) {
     const relay = findRelay(w);
